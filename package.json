@@ -1,0 +1,16 @@
+{
+  "name": "misskey-low-pressure-widget",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Misskey の AiScript ウィジェットで直近72時間の気圧の乱高下を表示する（データ中継 Bot）",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "update": "node src/update.ts",
+    "notify-failure": "node src/notify-failure.ts",
+    "test": "node --test"
+  }
+}

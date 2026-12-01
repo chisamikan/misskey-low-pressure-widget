@@ -1,0 +1,312 @@
+/// @ 1.0.0
+// 低気圧予報ウィジェット (AiScript App)
+// https://github.com/chisamikan/misskey-low-pressure-widget  (MIT License)
+// 気象データ: Open-Meteo.com (CC BY 4.0)
+
+// ===== 設定（フォークして自分の Bot を使う場合はここを書き換える） =====
+// データを置いている Bot アカウントのユーザー名（@ なし）
+let PAGE_USERNAME = "low_pressure_bot"
+// Bot が更新するページの name（Bot の PAGE_NAME と同じ）
+let PAGE_NAME = "low-pressure-data"
+// ページが読めないときの報告先（例: "@you" や "@you@misskey.io"）。空なら報告ボタンを出さない
+let FALLBACK_REPORT_TO = ""
+// =====================================================================
+
+let WIDGET_VERSION = "1.0.0"
+let FORMAT_VERSION = 1
+let HOUR = 3600000
+let RANGE_HOURS = 72
+let STALE_HOURS = 12
+
+let PREFS = [
+	["01", "北海道"], ["02", "青森県"], ["03", "岩手県"], ["04", "宮城県"], ["05", "秋田県"],
+	["06", "山形県"], ["07", "福島県"], ["08", "茨城県"], ["09", "栃木県"], ["10", "群馬県"],
+	["11", "埼玉県"], ["12", "千葉県"], ["13", "東京都"], ["14", "神奈川県"], ["15", "新潟県"],
+	["16", "富山県"], ["17", "石川県"], ["18", "福井県"], ["19", "山梨県"], ["20", "長野県"],
+	["21", "岐阜県"], ["22", "静岡県"], ["23", "愛知県"], ["24", "三重県"], ["25", "滋賀県"],
+	["26", "京都府"], ["27", "大阪府"], ["28", "兵庫県"], ["29", "奈良県"], ["30", "和歌山県"],
+	["31", "鳥取県"], ["32", "島根県"], ["33", "岡山県"], ["34", "広島県"], ["35", "山口県"],
+	["36", "徳島県"], ["37", "香川県"], ["38", "愛媛県"], ["39", "高知県"], ["40", "福岡県"],
+	["41", "佐賀県"], ["42", "長崎県"], ["43", "熊本県"], ["44", "大分県"], ["45", "宮崎県"],
+	["46", "鹿児島県"], ["47", "沖縄県"],
+]
+
+// ----- 状態 -----
+var data = null        // ページから読んだデータ
+var errKind = null     // null / "fetch" / "format"
+var errDetail = ""
+var pref = Mk:load("pref")
+var showName = Mk:load("showName") == true
+var settingsOpen = pref == null
+
+// ----- 小物 -----
+@pad2(n) { if n < 10 `0{n}` else `{n}` }
+
+@prefName(code) {
+	var found = ""
+	each let p, PREFS { if p[0] == code { found = p[1] } }
+	found
+}
+
+// 状態コード → レベル (0 安定 / 1 注意 / 2 警戒 / -1 データなし)
+@level(c) {
+	if c == "1" || c == "2" { 1 }
+	elif c == "3" || c == "4" { 2 }
+	elif c == "0" { 0 }
+	else { -1 }
+}
+// 状態コード → 向き ("↑" / "↓" / "")
+@dir(c) {
+	if c == "1" || c == "3" { "↑" }
+	elif c == "2" || c == "4" { "↓" }
+	else { "" }
+}
+@levelIcon(lv) {
+	if lv == 2 { "🔴" } elif lv == 1 { "🟡" } elif lv == 0 { "🟢" } else { "⬜" }
+}
+@levelText(lv) {
+	if lv == 2 { "警戒" } elif lv == 1 { "注意" } elif lv == 0 { "安定" } else { "データなし" }
+}
+
+// ----- データ読み込み -----
+@load() {
+	data = null
+	errKind = null
+	errDetail = ""
+
+	let res = Mk:api("pages/show", { username: PAGE_USERNAME, name: PAGE_NAME })
+	if Core:type(res) == "error" {
+		errKind = "fetch"
+		errDetail = `pages/show: {res.name} {Json:stringify(res.info)}`
+		return null
+	}
+
+	var text = null
+	each let block, res.content {
+		if text == null && block.type == "text" { text = block.text }
+	}
+	if text == null || !Json:parsable(text) {
+		errKind = "format"
+		errDetail = "ページに JSON データがありません"
+		return null
+	}
+
+	let d = Json:parse(text)
+	if Core:type(d) != "obj" || d.format != FORMAT_VERSION {
+		errKind = "format"
+		errDetail = `データ形式のバージョンが違います (data: {if Core:type(d) == "obj" d.format else "?"} / widget: {FORMAT_VERSION})`
+		return null
+	}
+	if Core:type(d.t0) != "num" || Core:type(d.days) != "arr" || Core:type(d.points) != "obj" {
+		errKind = "format"
+		errDetail = "必須項目 (t0 / days / points) が不足しています"
+		return null
+	}
+	data = d
+}
+
+// ----- 報告 -----
+@reportTarget() {
+	if data != null && Core:type(data.reportTo) == "str" && data.reportTo != "" { data.reportTo }
+	else { FALLBACK_REPORT_TO }
+}
+
+@report(kind, detail) {
+	let target = reportTarget()
+	// 地点情報は含めない
+	let body = [
+		"#低気圧予報ウィジェット エラー報告",
+		`種類: {kind}`,
+		`詳細: {detail}`,
+		`ウィジェット: v{WIDGET_VERSION}`,
+		`データ形式: {if data != null data.format else "-"}`,
+		`データ更新: {if data != null data.generatedLabel else "-"}`,
+	].join(Str:lf)
+
+	if !Mk:confirm("作者に報告", `{target} に次の内容を指名投稿（ダイレクト）で送ります。{Str:lf}{Str:lf}{body}`) { return null }
+
+	let acct = target.split("@").filter(@(s) { s != "" })
+	let user = Mk:api("users/show", { username: acct[0], host: if acct.len > 1 acct[1] else null })
+	if Core:type(user) == "error" {
+		Mk:dialog("報告できませんでした", `報告先 {target} が見つかりません`, "error")
+		return null
+	}
+	let note = Mk:api("notes/create", {
+		text: `{target}{Str:lf}{body}`,
+		visibility: "specified",
+		visibleUserIds: [user.id],
+	})
+	if Core:type(note) == "error" {
+		Mk:dialog("報告できませんでした", `{note.name}`, "error")
+	} else {
+		Mk:toast("報告を送信しました。ありがとうございます！")
+	}
+}
+
+// ----- 表示部品 -----
+// 時刻インデックス i（t0 からの時間）→ "12/2(水) 15時"
+@timeLabel(i) { `{data.days[Math:floor(i / 24)]} {pad2(i % 24)}時` }
+
+// 終了ラベル。開始と同じ日なら時刻だけ（24時もあり得る）
+@endLabel(startIdx, endIdx) {
+	let dEnd = Math:floor((endIdx - 1) / 24)
+	let h = endIdx - dEnd * 24
+	if dEnd == Math:floor(startIdx / 24) { `{pad2(h)}時` } else { `{data.days[dEnd]} {pad2(h)}時` }
+}
+
+// 向きが同じ注意・警戒の連続を1区間にまとめる
+@segmentLines(series, from, to) {
+	let lines = []
+	var segStart = -1
+	var segDir = ""
+	var segLv = 0
+	@flush(endIdx) {
+		if segStart >= 0 {
+			lines.push(`{levelIcon(segLv)}{segDir} {timeLabel(segStart)}〜{endLabel(segStart, endIdx)}`)
+		}
+		segStart = -1
+	}
+	for let i = from, to - from {
+		let c = series.slice(i, i + 1)
+		let lv = level(c)
+		if lv > 0 {
+			if segStart >= 0 && dir(c) != segDir { flush(i) }
+			if segStart < 0 {
+				segStart = i
+				segDir = dir(c)
+				segLv = lv
+			} elif lv > segLv { segLv = lv }
+		} else { flush(i) }
+	}
+	flush(to)
+	lines
+}
+
+// 日ごとに3時間刻み8マスの帯。範囲外は ⬜
+@bandLines(series, from, to) {
+	let lines = []
+	for let d = Math:floor(from / 24), Math:floor((to - 1) / 24) - Math:floor(from / 24) + 1 {
+		var cells = ""
+		for let s, 8 {
+			var lv = -1
+			for let k, 3 {
+				let i = d * 24 + s * 3 + k
+				if i >= from && i < to {
+					let l = level(series.slice(i, i + 1))
+					if l > lv { lv = l }
+				}
+			}
+			cells = `{cells}{levelIcon(lv)}`
+		}
+		lines.push(`{data.days[d]} {cells}`)
+	}
+	lines
+}
+
+@forecastView() {
+	let series = data.points[pref]
+	if Core:type(series) != "str" {
+		return [Ui:C:mfm({ text: "⚠ この地点のデータがありません" })]
+	}
+	let now = Date:now()
+	let from = Math:max(0, Math:floor((now - data.t0) / HOUR))
+	let to = Math:min(series.len, from + RANGE_HOURS)
+	if from >= to {
+		return [Ui:C:mfm({ text: "⚠ 予報期間が終わっています。データの更新を待ってください" })]
+	}
+
+	let cur = series.slice(from, from + 1)
+	let parts = []
+	if showName { parts.push(Ui:C:mfm({ text: `📍 **{prefName(pref)}**` })) }
+	parts.push(Ui:C:mfm({ text: `いま：{levelIcon(level(cur))} **{levelText(level(cur))}**{dir(cur)}` }))
+
+	let segs = segmentLines(series, from, to)
+	parts.push(Ui:C:mfm({ text: [
+		"── 要注意の時間帯 ──",
+		if segs.len == 0 { "72時間以内はありません 🎉" } else { segs.join(Str:lf) },
+	].join(Str:lf) }))
+	parts.push(Ui:C:mfm({ text: [
+		"<small>3時間ごと（0時〜21時）</small>",
+		bandLines(series, from, to).join(Str:lf),
+		"<small>🟢安定 🟡注意(±2hPa/3h) 🔴警戒(±4hPa/3h)</small>",
+	].join(Str:lf) }))
+
+	if now - data.generatedAt > STALE_HOURS * HOUR {
+		parts.push(Ui:C:mfm({ text: `⚠ データが古い可能性があります（最終更新: {data.generatedLabel}）` }))
+		if reportTarget() != "" {
+			parts.push(Ui:C:button({ text: "作者に報告", onClick: @() {
+				report("データが古い", `最終更新 {data.generatedLabel} から {STALE_HOURS} 時間以上経過`)
+			} }))
+		}
+	}
+	parts
+}
+
+@errorView() {
+	let parts = []
+	if errKind == "fetch" {
+		parts.push(Ui:C:mfm({ text: "⚠ データを取得できませんでした" }))
+	} else {
+		parts.push(Ui:C:mfm({ text: "⚠ データ形式が不正です" }))
+	}
+	parts.push(Ui:C:mfm({ text: `<small>{errDetail}</small>` }))
+	let btns = [{ text: "再読み込み", primary: true, onClick: @() { load(); render() } }]
+	if reportTarget() != "" {
+		btns.push({ text: "作者に報告", onClick: @() {
+			report(if errKind == "fetch" "取得失敗" else "形式不正", errDetail)
+		} })
+	}
+	parts.push(Ui:C:buttons({ buttons: btns }))
+	parts
+}
+
+@settingsView() {
+	let items = if pref == null { [{ text: "地点を選んでください", value: "" }] } else { [] }
+	each let p, PREFS { items.push({ text: p[1], value: p[0] }) }
+	[Ui:C:container({ rounded: true, padding: 8, children: [
+		Ui:C:select({
+			label: "地点（県庁所在地）",
+			items: items,
+			default: if pref == null "" else pref,
+			onChange: @(v) {
+				if v != "" {
+					pref = v
+					Mk:save("pref", v)
+					settingsOpen = false
+					render()
+				}
+			},
+		}),
+		Ui:C:switch({
+			label: "地域名を表示する",
+			caption: "スクリーンショット等で居住地が分からないよう、既定では表示しません",
+			default: showName,
+			onChange: @(v) {
+				showName = v
+				Mk:save("showName", v)
+				render()
+			},
+		}),
+		Ui:C:button({ text: "閉じる", disabled: pref == null, onClick: @() { settingsOpen = false; render() } }),
+	] })]
+}
+
+@render() {
+	var parts = []
+	if settingsOpen { parts = parts.concat(settingsView()) }
+	if errKind != null { parts = parts.concat(errorView()) }
+	elif pref != null && data != null { parts = parts.concat(forecastView()) }
+
+	let updated = if data != null { `更新: {data.generatedLabel}　` } else { "" }
+	parts.push(Ui:C:mfm({ text: `<small>{updated}気象データ: Open-Meteo.com (CC BY 4.0)</small>` }))
+	if !settingsOpen {
+		parts.push(Ui:C:buttons({ buttons: [
+			{ text: "⚙ 設定", onClick: @() { settingsOpen = true; render() } },
+			{ text: "🔄", onClick: @() { load(); render() } },
+		] }))
+	}
+	Ui:render(parts)
+}
+
+load()
+render()

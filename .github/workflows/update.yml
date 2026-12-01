@@ -1,0 +1,50 @@
+name: Update pressure forecast
+
+on:
+  schedule:
+    # 3時間ごと（毎時0分の混雑を避けて5分）。GitHub 側の都合で数十分遅れることがある
+    - cron: '5 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # 60日停止対策の再有効化に使う
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MISSKEY_URL: ${{ secrets.MISSKEY_URL }}
+      MISSKEY_TOKEN: ${{ secrets.MISSKEY_TOKEN }}
+      PAGE_NAME: ${{ vars.PAGE_NAME }}
+      REPORT_TO: ${{ vars.REPORT_TO }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - run: npm test
+      - run: npm run update
+
+      # 公開リポジトリは60日間活動がないとスケジュール実行が止まるため、毎月1日に再有効化してカウントをリセットする
+      - name: Keep schedule alive
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(date -u +%d)" = "01" ]; then
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/update.yml/enable"
+            echo "ワークフローを再有効化しました"
+          fi
+
+      - name: Notify failure
+        if: failure()
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: npm run notify-failure
