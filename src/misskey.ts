@@ -13,6 +13,18 @@ export async function api<T = unknown>(cfg: Config, endpoint: string, params: Re
 	return (text ? JSON.parse(text) : null) as T;
 }
 
+/** トークンの持ち主のページ（name 指定）の最初の text ブロック。ページが無ければ null */
+export async function readPageText(cfg: Config, name: string): Promise<string | null> {
+	const me = await api<{ username: string }>(cfg, 'i');
+	try {
+		const page = await api<{ content: { type: string; text?: string }[] }>(cfg, 'pages/show', { username: me.username, name });
+		return page.content.find(b => b.type === 'text')?.text ?? null;
+	} catch (e) {
+		if (String(e).includes('NO_SUCH_PAGE')) return null;
+		throw e;
+	}
+}
+
 /** トークンの持ち主のページ（name 指定）を本文ごと上書きする。無ければ作る。
  *  必要な権限は read:account と write:pages のみ（ノートは一切作らない） */
 export async function upsertPage(cfg: Config, name: string, text: string): Promise<string> {

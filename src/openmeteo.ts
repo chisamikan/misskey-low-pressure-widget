@@ -1,9 +1,9 @@
 import { PREFECTURES } from './prefectures.ts';
 import type { Series } from './payload.ts';
 
-// GitHub Actions のランナーは IP を共有しているため、Open-Meteo から一時的に
-// 429 / 503 (overloaded) を返されることがある。間隔をあけて再試行する。
-const RETRY_DELAYS_SEC = [15, 30, 60, 120];
+// Open-Meteo から一時的に 429 / 503 (overloaded) を返されることがあるため、間隔をあけて再試行する。
+// ランナー IP 単位で拒否されている場合は同じジョブ内では回復しないので、短めにして次の毎時実行に任せる。
+const RETRY_DELAYS_SEC = [10, 30];
 
 export async function fetchWithRetry(url: string, delays = RETRY_DELAYS_SEC): Promise<Response> {
 	for (let attempt = 0; ; attempt++) {

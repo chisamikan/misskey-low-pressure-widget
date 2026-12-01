@@ -2,8 +2,9 @@ name: Update pressure forecast
 
 on:
   schedule:
-    # 3時間ごと（毎時0分の混雑を避けて5分）。GitHub 側の都合で数十分遅れることがある
-    - cron: '5 */3 * * *'
+    # 毎時（0分の混雑を避けて17分）。Open-Meteo がランナー IP によって 503 を返すことがあるため、
+    # 毎時試行してどれかが成功すればよい作りにしている（src/update.ts 参照）
+    - cron: '17 * * * *'
   workflow_dispatch:
 
 permissions:

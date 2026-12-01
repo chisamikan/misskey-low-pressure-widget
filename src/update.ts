@@ -1,12 +1,42 @@
-// 気圧予報を取得・判定して、トークンの持ち主の Misskey ページを更新する（GitHub Actions から3時間ごとに実行）。
-import { configFromEnv, upsertPage } from './misskey.ts';
+// 気圧予報を取得・判定して、トークンの持ち主の Misskey ページを更新する（GitHub Actions から毎時実行）。
+//
+// Open-Meteo は GitHub Actions のランナー IP によって 503 を返すことがあり、同じジョブ内で
+// 再試行しても IP が変わらないため回復しない。そこで毎時実行し、取得に失敗しても
+// ページのデータがまだ新しければ正常終了する。古くなっているときだけ失敗させ、
+// GitHub の失敗通知メールで気づけるようにする。
+import { configFromEnv, readPageText, upsertPage } from './misskey.ts';
 import { fetchPressures } from './openmeteo.ts';
 import { buildPayload } from './payload.ts';
+
+const STALE_FAIL_HOURS = 6;
 
 const cfg = configFromEnv();
 const pageName = process.env.PAGE_NAME || 'low-pressure-data';
 const reportTo = process.env.REPORT_TO || null;
 
-const payload = buildPayload(await fetchPressures(), Date.now(), reportTo);
+let series;
+try {
+	series = await fetchPressures();
+} catch (e) {
+	const age = await currentDataAgeHours();
+	const ageText = age == null ? '（既存データなし）' : `（既存データは ${age.toFixed(1)} 時間前）`;
+	if (age != null && age < STALE_FAIL_HOURS) {
+		console.warn(`::warning::予報を取得できませんでしたが、既存データがまだ新しいためスキップします${ageText}: ${e}`);
+		process.exit(0);
+	}
+	throw new Error(`予報を取得できず、データが ${STALE_FAIL_HOURS} 時間以上更新されていません${ageText}: ${e}`);
+}
+
+const payload = buildPayload(series, Date.now(), reportTo);
 const url = await upsertPage(cfg, pageName, JSON.stringify(payload));
 console.log(`更新しました: ${url}（${payload.generatedLabel} 生成）`);
+
+async function currentDataAgeHours(): Promise<number | null> {
+	try {
+		const text = await readPageText(cfg, pageName);
+		const generatedAt = text ? (JSON.parse(text) as { generatedAt?: unknown }).generatedAt : null;
+		return typeof generatedAt === 'number' ? (Date.now() - generatedAt) / 3_600_000 : null;
+	} catch {
+		return null;
+	}
+}
