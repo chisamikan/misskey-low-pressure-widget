@@ -13,14 +13,8 @@ export async function api<T = unknown>(cfg: Config, endpoint: string, params: Re
 	return (text ? JSON.parse(text) : null) as T;
 }
 
-/** "@user" / "@user@host" / "user@host" → { username, host } */
-export function parseAcct(acct: string): { username: string; host: string | null } {
-	const [username, host] = acct.replace(/^@/, '').split('@');
-	if (!username) throw new Error(`アカウント指定が不正です: ${acct}`);
-	return { username, host: host || null };
-}
-
-/** Bot 自身のページ（name 指定）を本文ごと上書きする。無ければ作る */
+/** トークンの持ち主のページ（name 指定）を本文ごと上書きする。無ければ作る。
+ *  必要な権限は read:account と write:pages のみ（ノートは一切作らない） */
 export async function upsertPage(cfg: Config, name: string, text: string): Promise<string> {
 	const me = await api<{ username: string }>(cfg, 'i');
 	const fields = {
@@ -42,14 +36,6 @@ export async function upsertPage(cfg: Config, name: string, text: string): Promi
 		pageId = (await api<{ id: string }>(cfg, 'pages/create', { name, variables: [], script: '', ...fields })).id;
 	}
 	return `${cfg.url.replace(/\/$/, '')}/@${me.username}/pages/${name}`;
-}
-
-/** 指定アカウントだけに見える指名投稿を送る */
-export async function sendDirect(cfg: Config, acct: string, body: string): Promise<void> {
-	const target = parseAcct(acct);
-	const user = await api<{ id: string }>(cfg, 'users/show', target);
-	const mention = target.host ? `@${target.username}@${target.host}` : `@${target.username}`;
-	await api(cfg, 'notes/create', { text: `${mention}\n${body}`, visibility: 'specified', visibleUserIds: [user.id] });
 }
 
 export function configFromEnv(): Config {

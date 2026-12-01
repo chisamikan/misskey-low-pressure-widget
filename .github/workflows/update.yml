@@ -42,9 +42,4 @@ jobs:
             gh api -X PUT "repos/${{ github.repository }}/actions/workflows/update.yml/enable"
             echo "ワークフローを再有効化しました"
           fi
-
-      - name: Notify failure
-        if: failure()
-        env:
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: npm run notify-failure
+      # 失敗時の通知は GitHub 標準のメール通知（スケジュール実行の失敗は cron を最後に編集した人に届く）に任せる

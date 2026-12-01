@@ -8,19 +8,21 @@ Misskey の AiScript App ウィジェットで、直近72時間の「気圧が�
 Open-Meteo (jma_seamless)
    │  3時間ごと (GitHub Actions cron)
    ▼
-Bot (TypeScript / Node.js)  ── 判定・集計 ──▶  Misskey のページ（固定 name）を上書き
-                                                   │  pages/show（認証不要）
-                                                   ▼
-                                          AiScript App ウィジェット
+更新スクリプト (TypeScript / Node.js) ── 判定・集計 ──▶ 自分のアカウントのページ（固定 name）を上書き
+                                                            │  pages/show（認証不要）
+                                                            ▼
+                                                   AiScript App ウィジェット
 ```
 
-AiScript からは任意の外部 HTTP を呼べないため、Bot が Misskey のページにデータを置き、ウィジェットは `Mk:api('pages/show')` で読む。
+AiScript からは任意の外部 HTTP を呼べず、`Mk:apiExternal` も本家で無効化されているため、自サーバー上のページにデータを置き、ウィジェットは `Mk:api('pages/show')` で読む。
+
+Bot アカウントは使わない（Misskey.io での Bot 凍結を避けるため）。ページは本人のアカウントに置き、トークン権限は `read:account` と `write:pages` のみ。ページ更新はノートを作らないのでタイムラインに出ない。
 
 ## 決定事項
 
 | 項目 | 決定 |
 |---|---|
-| データ置き場 | Bot アカウントのページ（既定 name: `low-pressure-data`）。無ければ Bot が作成 |
+| データ置き場 | トークンの持ち主のページ（既定 name: `low-pressure-data`）。無ければ作成 |
 | 実行環境 | GitHub Actions。`5 */3 * * *` ＋ 手動実行 |
 | 60日停止対策 | 毎月1日の実行時に `gh api -X PUT .../workflows/update.yml/enable` |
 | 地点 | 47都道府県の県庁所在地（JIS コード 01〜47） |
@@ -30,8 +32,8 @@ AiScript からは任意の外部 HTTP を呼べないため、Bot が Misskey �
 | 表示 | 現在の状態＋要注意時間帯リスト＋日ごとの3時間刻み帯（8マス） |
 | プライバシー | 地域名は既定で非表示。地点選択は ⚙ 設定パネル内。設定は `Mk:save` |
 | 異常表示 | 取得失敗（再読み込み）／形式不正／12時間以上古い を区別 |
-| エラー報告 | ウィジェット: 確認後、報告先へ指名投稿（地点は含めない）。Bot: Actions 失敗時に DM |
-| 報告先 | Bot の環境変数 `REPORT_TO` → ページのデータに埋め込み。ウィジェット冒頭に予備設定 |
+| エラー報告 | ウィジェット: 確認後、報告先へ指名投稿（地点は含めない）。更新失敗: GitHub 標準の失敗メール |
+| 報告先 | 環境変数 `REPORT_TO` → ページのデータに埋め込み。ウィジェット冒頭に予備設定 |
 | 他サーバー | リポジトリをフォークして Secrets を設定 |
 | ライセンス | MIT。Open-Meteo (CC BY 4.0・非商用) のクレジットを表示 |
 

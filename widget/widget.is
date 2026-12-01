@@ -3,10 +3,10 @@
 // https://github.com/chisamikan/misskey-low-pressure-widget  (MIT License)
 // 気象データ: Open-Meteo.com (CC BY 4.0)
 
-// ===== 設定（フォークして自分の Bot を使う場合はここを書き換える） =====
-// データを置いている Bot アカウントのユーザー名（@ なし）
-let PAGE_USERNAME = "low_pressure_bot"
-// Bot が更新するページの name（Bot の PAGE_NAME と同じ）
+// ===== 設定（フォークして自分でデータを更新する場合はここを書き換える） =====
+// データのページを置いているアカウントのユーザー名（@ なし）
+let PAGE_USERNAME = "chisamikan"
+// データのページの name（更新スクリプトの PAGE_NAME と同じ）
 let PAGE_NAME = "low-pressure-data"
 // ページが読めないときの報告先（例: "@you" や "@you@misskey.io"）。空なら報告ボタンを出さない
 let FALLBACK_REPORT_TO = ""
