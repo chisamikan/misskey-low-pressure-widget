@@ -12,7 +12,7 @@ let PAGE_NAME = "low-pressure-data"
 let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 // =====================================================================
 
-let WIDGET_VERSION = "1.3.1"
+let WIDGET_VERSION = "1.3.2"
 let README_URL = "https://github.com/chisamikan/misskey-low-pressure-widget/blob/main/README.md"
 let FORMAT_VERSION = 1
 let HOUR = 3600000
@@ -205,7 +205,7 @@ var reportText = ""
 	lines
 }
 
-// 日ごとに3時間刻み8マスの帯。範囲外は ⬜
+// 日ごとに3時間刻み8マスの帯（午前4マス｜午後4マス）。範囲外は ⬜
 @bandLines(series, from, to) {
 	let lines = []
 	for let d = Math:floor(from / 24), Math:floor((to - 1) / 24) - Math:floor(from / 24) + 1 {
@@ -219,6 +219,7 @@ var reportText = ""
 					if l > lv { lv = l }
 				}
 			}
+			if s == 4 { cells = `{cells}｜` }
 			cells = `{cells}{levelIcon(lv)}`
 		}
 		lines.push(`{data.days[d]} {cells}`)
@@ -253,7 +254,7 @@ var reportText = ""
 		if segs.len == 0 { "72時間以内はありません 🎉" } else { segs.join(Str:lf) },
 	].join(Str:lf) }))
 	parts.push(Ui:C:mfm({ text: [
-		"<small>3時間ごと（0時〜21時）</small>",
+		"<small>3時間ごと　午前（0〜9時）｜午後（12〜21時）</small>",
 		bandLines(series, from, to).join(Str:lf),
 	].join(Str:lf) }))
 
