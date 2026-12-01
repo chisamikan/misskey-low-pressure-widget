@@ -12,7 +12,7 @@ let PAGE_NAME = "low-pressure-data"
 let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 // =====================================================================
 
-let WIDGET_VERSION = "1.1.0"
+let WIDGET_VERSION = "1.1.1"
 let FORMAT_VERSION = 1
 let HOUR = 3600000
 let RANGE_HOURS = 72
@@ -320,6 +320,9 @@ var reportText = ""
 	] })]
 }
 
+// クリックで onClickEv(ev) を呼ぶ、枠付きのボタン風 MFM（全角スペースは余白）
+@linkButton(ev, label) { `$[clickable.ev={ev} $[border.radius=6,width=1 　{label}　]]` }
+
 @render() {
 	var parts = []
 	if settingsOpen { parts = parts.concat(settingsView()) }
@@ -330,14 +333,19 @@ var reportText = ""
 	let updated = if data != null { `更新: {data.generatedLabel}　` } else { "" }
 	parts.push(Ui:C:mfm({ text: `<small>{updated}気象データ: Open-Meteo.com (CC BY 4.0)</small>` }))
 	if !settingsOpen && !reportOpen {
-		let btns = [
-			{ text: "⚙ 設定", onClick: @() { settingsOpen = true; render() } },
-			{ text: "🔄", onClick: @() { load(); render() } },
-		]
-		if reportTarget() != "" {
-			btns.push({ text: "不具合・要望", onClick: @() { reportOpen = true; render() } })
-		}
-		parts.push(Ui:C:buttons({ buttons: btns }))
+		// Ui:C:buttons は1個あたり最低100px幅で折り返しやすいため、
+		// MFM の clickable + border で文字幅ぶんだけのボタン風リンクにする
+		let links = [linkButton("settings", "⚙ 設定"), linkButton("reload", "🔄")]
+		if reportTarget() != "" { links.push(linkButton("report", "💬 不具合・要望")) }
+		parts.push(Ui:C:mfm({
+			text: links.join(" "),
+			onClickEv: @(ev) {
+				if ev == "settings" { settingsOpen = true }
+				elif ev == "reload" { load() }
+				elif ev == "report" { reportOpen = true }
+				render()
+			},
+		}))
 	}
 	Ui:render(parts)
 }
