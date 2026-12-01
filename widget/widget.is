@@ -12,7 +12,8 @@ let PAGE_NAME = "low-pressure-data"
 let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 // =====================================================================
 
-let WIDGET_VERSION = "1.1.1"
+let WIDGET_VERSION = "1.2.0"
+let README_URL = "https://github.com/chisamikan/misskey-low-pressure-widget/blob/main/README.md"
 let FORMAT_VERSION = 1
 let HOUR = 3600000
 let RANGE_HOURS = 72
@@ -320,8 +321,21 @@ var reportText = ""
 	] })]
 }
 
-// クリックで onClickEv(ev) を呼ぶ、枠付きのボタン風 MFM（全角スペースは余白）
-@linkButton(ev, label) { `$[clickable.ev={ev} $[border.radius=6,width=1 　{label}　]]` }
+// AiScript には URL を開く関数がないため、MFM が使えるダイアログにリンクを載せる
+@showHelp() {
+	Mk:dialog("使い方", [
+		"直近72時間で気圧が大きく変化する時間帯を表示します。",
+		"",
+		"🟢 安定　🟡 注意（3時間で±2hPa以上）　🔴 警戒（±4hPa以上）",
+		"↑ は上昇、↓ は下降です。",
+		"",
+		"・⚙ 設定：地点の選択、地域名の表示切り替え",
+		"・🔄：データを再読み込み",
+		"・不具合・要望：作者に指名投稿で送信（地点情報は送りません）",
+		"",
+		`詳しくは [README]({README_URL}) をご覧ください。`,
+	].join(Str:lf), "info")
+}
 
 @render() {
 	var parts = []
@@ -333,19 +347,15 @@ var reportText = ""
 	let updated = if data != null { `更新: {data.generatedLabel}　` } else { "" }
 	parts.push(Ui:C:mfm({ text: `<small>{updated}気象データ: Open-Meteo.com (CC BY 4.0)</small>` }))
 	if !settingsOpen && !reportOpen {
-		// Ui:C:buttons は1個あたり最低100px幅で折り返しやすいため、
-		// MFM の clickable + border で文字幅ぶんだけのボタン風リンクにする
-		let links = [linkButton("settings", "⚙ 設定"), linkButton("reload", "🔄")]
-		if reportTarget() != "" { links.push(linkButton("report", "💬 不具合・要望")) }
-		parts.push(Ui:C:mfm({
-			text: links.join(" "),
-			onClickEv: @(ev) {
-				if ev == "settings" { settingsOpen = true }
-				elif ev == "reload" { load() }
-				elif ev == "report" { reportOpen = true }
-				render()
-			},
-		}))
+		let btns = [
+			{ text: "⚙ 設定", onClick: @() { settingsOpen = true; render() } },
+			{ text: "🔄", onClick: @() { load(); render() } },
+		]
+		if reportTarget() != "" {
+			btns.push({ text: "不具合・要望", onClick: @() { reportOpen = true; render() } })
+		}
+		btns.push({ text: "使い方", onClick: showHelp })
+		parts.push(Ui:C:buttons({ buttons: btns }))
 	}
 	Ui:render(parts)
 }
