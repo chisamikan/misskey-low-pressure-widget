@@ -9,10 +9,10 @@ let PAGE_USERNAME = "chisamikan"
 // データのページの name（更新スクリプトの PAGE_NAME と同じ）
 let PAGE_NAME = "low-pressure-data"
 // ページが読めないときの報告先（例: "@you" や "@you@misskey.io"）。空なら報告ボタンを出さない
-let FALLBACK_REPORT_TO = ""
+let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 // =====================================================================
 
-let WIDGET_VERSION = "1.0.0"
+let WIDGET_VERSION = "1.1.0"
 let FORMAT_VERSION = 1
 let HOUR = 3600000
 let RANGE_HOURS = 72
@@ -38,6 +38,8 @@ var errDetail = ""
 var pref = Mk:load("pref")
 var showName = Mk:load("showName") == true
 var settingsOpen = pref == null
+var reportOpen = false
+var reportText = ""
 
 // ----- 小物 -----
 @pad2(n) { if n < 10 `0{n}` else `{n}` }
@@ -111,25 +113,39 @@ var settingsOpen = pref == null
 	else { FALLBACK_REPORT_TO }
 }
 
-@report(kind, detail) {
-	let target = reportTarget()
-	// 地点情報は含めない
-	let body = [
-		"#低気圧予報ウィジェット エラー報告",
-		`種類: {kind}`,
-		`詳細: {detail}`,
+@isStale() { data != null && Date:now() - data.generatedAt > STALE_HOURS * HOUR }
+
+// 報告に自動で添える現在の状態（地点情報は含めない）
+@diagnosis() {
+	let state = if errKind == "fetch" { `取得失敗: {errDetail}` }
+		elif errKind == "format" { `形式不正: {errDetail}` }
+		elif isStale() { `データが古い（{STALE_HOURS}時間以上更新なし）` }
+		else { "正常" }
+	[
+		`状態: {state}`,
 		`ウィジェット: v{WIDGET_VERSION}`,
 		`データ形式: {if data != null data.format else "-"}`,
 		`データ更新: {if data != null data.generatedLabel else "-"}`,
 	].join(Str:lf)
+}
 
-	if !Mk:confirm("作者に報告", `{target} に次の内容を指名投稿（ダイレクト）で送ります。{Str:lf}{Str:lf}{body}`) { return null }
+// 成功したら true
+@report(message) {
+	let target = reportTarget()
+	let body = [
+		"#低気圧予報ウィジェット 不具合・要望",
+		message,
+		"──",
+		diagnosis(),
+	].join(Str:lf)
+
+	if !Mk:confirm("作者に送信", `{target} に次の内容を指名投稿（ダイレクト）で送ります。{Str:lf}{Str:lf}{body}`) { return false }
 
 	let acct = target.split("@").filter(@(s) { s != "" })
 	let user = Mk:api("users/show", { username: acct[0], host: if acct.len > 1 acct[1] else null })
 	if Core:type(user) == "error" {
-		Mk:dialog("報告できませんでした", `報告先 {target} が見つかりません`, "error")
-		return null
+		Mk:dialog("送信できませんでした", `報告先 {target} が見つかりません`, "error")
+		return false
 	}
 	let note = Mk:api("notes/create", {
 		text: `{target}{Str:lf}{body}`,
@@ -137,10 +153,11 @@ var settingsOpen = pref == null
 		visibleUserIds: [user.id],
 	})
 	if Core:type(note) == "error" {
-		Mk:dialog("報告できませんでした", `{note.name}`, "error")
-	} else {
-		Mk:toast("報告を送信しました。ありがとうございます！")
+		Mk:dialog("送信できませんでした", `{note.name}`, "error")
+		return false
 	}
+	Mk:toast("送信しました。ありがとうございます！")
+	true
 }
 
 // ----- 表示部品 -----
@@ -231,13 +248,8 @@ var settingsOpen = pref == null
 		"<small>🟢安定 🟡注意(±2hPa/3h) 🔴警戒(±4hPa/3h)</small>",
 	].join(Str:lf) }))
 
-	if now - data.generatedAt > STALE_HOURS * HOUR {
+	if isStale() {
 		parts.push(Ui:C:mfm({ text: `⚠ データが古い可能性があります（最終更新: {data.generatedLabel}）` }))
-		if reportTarget() != "" {
-			parts.push(Ui:C:button({ text: "作者に報告", onClick: @() {
-				report("データが古い", `最終更新 {data.generatedLabel} から {STALE_HOURS} 時間以上経過`)
-			} }))
-		}
 	}
 	parts
 }
@@ -250,14 +262,31 @@ var settingsOpen = pref == null
 		parts.push(Ui:C:mfm({ text: "⚠ データ形式が不正です" }))
 	}
 	parts.push(Ui:C:mfm({ text: `<small>{errDetail}</small>` }))
-	let btns = [{ text: "再読み込み", primary: true, onClick: @() { load(); render() } }]
-	if reportTarget() != "" {
-		btns.push({ text: "作者に報告", onClick: @() {
-			report(if errKind == "fetch" "取得失敗" else "形式不正", errDetail)
-		} })
-	}
-	parts.push(Ui:C:buttons({ buttons: btns }))
 	parts
+}
+
+@reportView() {
+	let attach = if errKind != null || isStale() { "現在のエラー情報も自動で添えます。" } else { "" }
+	[Ui:C:container({ rounded: true, padding: 8, children: [
+		Ui:C:mfm({ text: `<small>{reportTarget()} に指名投稿（ダイレクト）で送ります。{attach}地点情報は送りません。</small>` }),
+		Ui:C:textarea({
+			label: "不具合・要望の内容",
+			default: reportText,
+			onInput: @(v) { reportText = v },
+		}),
+		Ui:C:buttons({ buttons: [
+			{ text: "送信", primary: true, onClick: @() {
+				if reportText.trim() == "" {
+					Mk:dialog("内容が空です", "不具合の状況やご要望を入力してください", "warning")
+				} elif report(reportText.trim()) {
+					reportOpen = false
+					reportText = ""
+					render()
+				}
+			} },
+			{ text: "キャンセル", onClick: @() { reportOpen = false; render() } },
+		] }),
+	] })]
 }
 
 @settingsView() {
@@ -294,16 +323,21 @@ var settingsOpen = pref == null
 @render() {
 	var parts = []
 	if settingsOpen { parts = parts.concat(settingsView()) }
+	if reportOpen { parts = parts.concat(reportView()) }
 	if errKind != null { parts = parts.concat(errorView()) }
 	elif pref != null && data != null { parts = parts.concat(forecastView()) }
 
 	let updated = if data != null { `更新: {data.generatedLabel}　` } else { "" }
 	parts.push(Ui:C:mfm({ text: `<small>{updated}気象データ: Open-Meteo.com (CC BY 4.0)</small>` }))
-	if !settingsOpen {
-		parts.push(Ui:C:buttons({ buttons: [
+	if !settingsOpen && !reportOpen {
+		let btns = [
 			{ text: "⚙ 設定", onClick: @() { settingsOpen = true; render() } },
 			{ text: "🔄", onClick: @() { load(); render() } },
-		] }))
+		]
+		if reportTarget() != "" {
+			btns.push({ text: "不具合・要望", onClick: @() { reportOpen = true; render() } })
+		}
+		parts.push(Ui:C:buttons({ buttons: btns }))
 	}
 	Ui:render(parts)
 }
