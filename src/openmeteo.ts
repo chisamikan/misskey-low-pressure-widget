@@ -7,7 +7,7 @@ export async function fetchPressures(): Promise<Series[]> {
 	const params = new URLSearchParams({
 		latitude: PREFECTURES.map(p => p.lat).join(','),
 		longitude: PREFECTURES.map(p => p.lon).join(','),
-		hourly: 'surface_pressure',
+		hourly: 'surface_pressure,weather_code',
 		models: 'jma_seamless',
 		timezone: 'Asia/Tokyo',
 		past_days: '1',
@@ -17,7 +17,7 @@ export async function fetchPressures(): Promise<Series[]> {
 	const res = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`);
 	if (!res.ok) throw new Error(`Open-Meteo: HTTP ${res.status} ${await res.text()}`);
 
-	const body = await res.json() as { hourly: { time: number[]; surface_pressure: (number | null)[] } }[];
+	const body = await res.json() as { hourly: { time: number[]; surface_pressure: (number | null)[]; weather_code: (number | null)[] } }[];
 	if (!Array.isArray(body) || body.length !== PREFECTURES.length) {
 		throw new Error(`Open-Meteo: 想定外のレスポンス（${PREFECTURES.length}地点分の配列ではありません）`);
 	}
@@ -25,5 +25,6 @@ export async function fetchPressures(): Promise<Series[]> {
 		code: PREFECTURES[i].code,
 		times: loc.hourly.time.map(t => t * 1000),
 		pressures: loc.hourly.surface_pressure,
+		weatherCodes: loc.hourly.weather_code,
 	}));
 }

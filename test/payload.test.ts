@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classify } from '../src/classify.ts';
+import { classify, weatherChar } from '../src/classify.ts';
 import { buildPayload, jstMidnight, SERIES_HOURS } from '../src/payload.ts';
 
 test('classify: 3時間差でレベルと向きを判定する', () => {
@@ -30,7 +30,8 @@ test('buildPayload: t0 から96時間を切り出し、日付ラベルを作る'
 	const start = Date.parse('2026-11-29T15:00:00Z'); // 前日 0:00 JST
 	const times = Array.from({ length: 120 }, (_, i) => start + i * 3_600_000);
 	const pressures = times.map((_, i) => (i === 24 ? 1010 : 1013)); // 当日0時だけ急降下
-	const p = buildPayload([{ code: '13', times, pressures }], now, '@me@example.com');
+	const weatherCodes = times.map((_, i) => (i === 24 ? 61 : 0)); // 当日0時だけ雨
+	const p = buildPayload([{ code: '13', times, pressures, weatherCodes }], now, '@me@example.com');
 
 	assert.equal(p.t0, Date.parse('2026-11-30T15:00:00Z'));
 	assert.deepEqual(p.days, ['12/1(火)', '12/2(水)', '12/3(木)', '12/4(金)']);
@@ -38,4 +39,11 @@ test('buildPayload: t0 から96時間を切り出し、日付ラベルを作る'
 	assert.equal(p.points['13'].length, SERIES_HOURS);
 	assert.equal(p.points['13'].slice(0, 4), '2001'); // 0時 -3 → 注意↓、3時 +3 → 注意↑
 	assert.equal(p.reportTo, '@me@example.com');
+	assert.equal(p.weather['13'].length, SERIES_HOURS);
+	assert.equal(p.weather['13'].slice(0, 3), 'rcc');
+});
+
+test('weatherChar: WMO コードのカテゴリ分け', () => {
+	const codes = [0, 1, 2, 3, 45, 51, 61, 80, 71, 85, 95, 99, null];
+	assert.equal(codes.map(weatherChar).join(''), 'cppofrrrsstt-');
 });

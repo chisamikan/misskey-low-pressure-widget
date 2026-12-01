@@ -1,4 +1,4 @@
-import { classify } from './classify.ts';
+import { classify, weatherChar } from './classify.ts';
 
 export const FORMAT_VERSION = 1;
 /** ページに載せる時間数（t0 = 生成日の JST 0:00 から4日分） */
@@ -8,7 +8,12 @@ const HOUR = 3_600_000;
 const JST_OFFSET = 9 * HOUR;
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 
-export type Series = { code: string; times: readonly number[]; pressures: readonly (number | null)[] };
+export type Series = {
+	code: string;
+	times: readonly number[];
+	pressures: readonly (number | null)[];
+	weatherCodes: readonly (number | null)[];
+};
 
 export type Payload = {
 	format: number;
@@ -18,6 +23,8 @@ export type Payload = {
 	days: string[];
 	reportTo: string | null;
 	points: Record<string, string>;
+	/** format 1 に後から追加した任意項目。points と同じ並びの天気カテゴリ */
+	weather: Record<string, string>;
 };
 
 /** 指定時刻を含む JST の日の 0:00 (epoch ms) */
@@ -34,12 +41,14 @@ function jst(ms: number) {
 export function buildPayload(series: readonly Series[], now: number, reportTo: string | null): Payload {
 	const t0 = jstMidnight(now);
 	const points: Record<string, string> = {};
+	const weather: Record<string, string> = {};
 	for (const s of series) {
 		// times は epoch ms。分類は過去分も含めた全系列で行い、t0 から切り出す
-		const codes = classify(s.pressures);
 		const start = s.times.indexOf(t0);
 		if (start < 0) throw new Error(`地点 ${s.code}: 系列に JST 0:00 (${new Date(t0).toISOString()}) が含まれていません`);
-		points[s.code] = codes.slice(start, start + SERIES_HOURS).padEnd(SERIES_HOURS, '-');
+		const cut = (str: string) => str.slice(start, start + SERIES_HOURS).padEnd(SERIES_HOURS, '-');
+		points[s.code] = cut(classify(s.pressures));
+		weather[s.code] = cut(s.weatherCodes.map(weatherChar).join(''));
 	}
 
 	const days: string[] = [];
@@ -57,5 +66,6 @@ export function buildPayload(series: readonly Series[], now: number, reportTo: s
 		days,
 		reportTo,
 		points,
+		weather,
 	};
 }
