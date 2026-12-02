@@ -12,7 +12,7 @@ let PAGE_NAME = "low-pressure-data"
 let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 // =====================================================================
 
-let WIDGET_VERSION = "1.7.0"
+let WIDGET_VERSION = "1.7.1"
 let README_URL = "https://github.com/chisamikan/misskey-low-pressure-widget/blob/main/README.md"
 let FORMAT_VERSION = 1
 let HOUR = 3600000
@@ -364,7 +364,8 @@ var reportText = ""
 	parts.push(Ui:C:mfm({ text: "<small>気象データ: Open-Meteo.com (CC BY 4.0)</small>" }))
 	// Ui:C:buttons は1個あたり最低幅 100px で狭い列だと折り返すため、MFM の clickable で文字幅だけのリンクにする。
 	// リンクは常に表示し、⚙ / ℹ️ はもう一度押すと閉じる。パネルはリンクの下に開く
-	let reportLink = if reportTarget() != "" { "　$[clickable.ev=report 不具合・要望]" } else { "" }
+	// テキストリンクだと分かるようリンク色にする（MFM には下線が無いため色だけ）
+	let reportLink = if reportTarget() != "" { "　$[clickable.ev=report $[fg.color=44a4c1 不具合・要望]]" } else { "" }
 	parts.push(Ui:C:mfm({
 		text: `$[clickable.ev=settings ⚙]　$[clickable.ev=reload 🔄]　$[clickable.ev=help ℹ️]{reportLink}`,
 		onClickEv: @(ev) {
