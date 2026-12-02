@@ -1,22 +1,56 @@
 name: Update pressure forecast
 
+# 毎時更新の仕組み：
+#   GitHub の schedule はリポジトリによってまったく起動しないことがあるため、各実行の最後に
+#   自分自身を workflow_dispatch（wait=true）で呼び直して「連鎖」させる。
+#   wait=true の実行は Environment「hourly-wait」の待機タイマーで約1時間待ってから更新する。
+#   待機中はランナーを使わない。GITHUB_TOKEN からの workflow_dispatch は例外的に新しい実行を起こせる。
+# 連鎖を止める: 実行中（待機中）の run をキャンセルする。再開: Run workflow で手動実行する。
 on:
   schedule:
-    # 毎時（0分の混雑を避けて23分）。Open-Meteo がランナー IP によって 503 を返すことがあるため、
-    # 毎時試行してどれかが成功すればよい作りにしている（src/update.ts 参照）
+    # 予備。動いた場合も、連鎖中なら次回予約を重複させない
     - cron: '23 * * * *'
   workflow_dispatch:
+    inputs:
+      wait:
+        description: '約1時間待ってから実行する（前回の実行からの自動呼び出し用。手動では false のまま）'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  actions: write # 60日停止対策の再有効化に使う
+  actions: write # 次回の予約と、60日停止対策の再有効化に使う
 
 concurrency:
   group: update
   cancel-in-progress: false
 
+env:
+  WAIT_MINUTES: 55
+
 jobs:
+  wait:
+    if: ${{ inputs.wait }}
+    runs-on: ubuntu-latest
+    environment: hourly-wait # Settings → Environments で Wait timer を設定（README 参照）
+    timeout-minutes: 70
+    steps:
+      # Environment に待機タイマーが無い（フォーク直後など）と連鎖が数分おきに回ってしまうため、
+      # 起動から WAIT_MINUTES 経つまでは sleep で待つ安全策。タイマーがあれば即座に抜ける
+      - name: 待機（安全策）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          created=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}" -q .created_at)
+          rest=$(( $(date -d "$created" +%s) + WAIT_MINUTES * 60 - $(date +%s) ))
+          if [ "$rest" -gt 0 ]; then
+            echo "::warning::Environment hourly-wait の待機タイマーが効いていません。${rest}秒 sleep します"
+            sleep "$rest"
+          fi
+
   update:
+    needs: wait
+    if: ${{ !cancelled() && needs.wait.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -35,7 +69,7 @@ jobs:
 
       # 公開リポジトリは60日間活動がないとスケジュール実行が止まるため、毎月1日に再有効化してカウントをリセットする
       - name: Keep schedule alive
-        if: always()
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -43,4 +77,20 @@ jobs:
             gh api -X PUT "repos/${{ github.repository }}/actions/workflows/update.yml/enable"
             echo "ワークフローを再有効化しました"
           fi
-      # 失敗時の通知は GitHub 標準のメール通知（スケジュール実行の失敗は cron を最後に編集した人に届く）に任せる
+
+      # 更新に失敗しても連鎖は続ける。ほかに待機中・実行中の run があれば予約しない（連鎖の二重化防止）
+      - name: 次回の実行を予約
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          others=$(gh run list --repo "${{ github.repository }}" --workflow update.yml --limit 20 \
+            --json databaseId,status \
+            -q '[.[] | select(.databaseId != ${{ github.run_id }} and .status != "completed")] | length')
+          if [ "$others" = "0" ]; then
+            gh workflow run update.yml --repo "${{ github.repository }}" --ref "${{ github.ref_name }}" -f wait=true
+            echo "次回の実行を予約しました（約 ${WAIT_MINUTES} 分後）"
+          else
+            echo "ほかに待機中・実行中の run があるため予約しません"
+          fi
+      # 失敗時の通知は GitHub 標準のメール通知に任せる

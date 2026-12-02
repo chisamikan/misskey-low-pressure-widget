@@ -64,40 +64,26 @@ let FALLBACK_REPORT_TO = ""              // ページが読めないときの報
    | Variable | `REPORT_TO` | ウィジェットからのエラー報告先。例: `@you@misskey.io` | 推奨 |
    | Variable | `PAGE_NAME` | ページの name（既定 `low-pressure-data`） | |
 
-3. フォーク先の Actions タブでワークフローを有効にし、**Update pressure forecast** を手動実行（Run workflow）する。成功すると自分のページ `https://<サーバー>/@<自分>/pages/low-pressure-data` が作られる
-4. ウィジェットの `PAGE_USERNAME` を自分のユーザー名に書き換える
-5. 定期実行を外部の cron サービスに任せる（下記。推奨）
+3. Settings → Environments → **New environment** で `hourly-wait` を作り、**Wait timer** を `55`（分）にする（毎時更新の待ち時間。下記「毎時更新の仕組み」参照）
+4. フォーク先の Actions タブでワークフローを有効にし、**Update pressure forecast** を手動実行（Run workflow）する。成功すると自分のページ `https://<サーバー>/@<自分>/pages/low-pressure-data` が作られ、以後は約1時間ごとに自動で更新が続く
+5. ウィジェットの `PAGE_USERNAME` を自分のユーザー名に書き換える
 
-### 定期実行を外部の cron から呼ぶ（推奨）
+### 毎時更新の仕組み
 
-GitHub Actions の予定実行（`schedule`）は保証がなく、リポジトリによっては**まったく起動しない**ことがあります。確実に毎時更新するため、[cron-job.org](https://cron-job.org/)（無料）などから GitHub API で手動実行を呼びます。
+GitHub Actions の予定実行（`schedule`）は保証がなく、リポジトリによっては**まったく起動しない**ことがあります。そこで、各実行の最後に自分自身を手動実行（`workflow_dispatch`）として呼び直し、**実行を連鎖**させています。
 
-1. GitHub の Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token
-   - Repository access: **Only select repositories** → このリポジトリだけ
-   - Repository permissions: **Actions: Read and write** だけ（Metadata: Read は自動で付きます）
-
-   このトークンでできるのは、このリポジトリのワークフローの起動・停止だけです。コードや Secrets には触れません。
-2. cron-job.org で CREATE CRONJOB を作る
-
-   | 項目 | 値 |
-   |---|---|
-   | URL | `https://api.github.com/repos/<自分>/<リポジトリ名>/actions/workflows/update.yml/dispatches` |
-   | Execution schedule | Every hour、分は任意（例: 23分） |
-   | Request method（ADVANCED） | `POST` |
-   | Headers（ADVANCED） | `Authorization: Bearer <手順1のトークン>`<br>`Accept: application/vnd.github+json`<br>`X-GitHub-Api-Version: 2022-11-28`<br>`Content-Type: application/json` |
-   | Request body（ADVANCED） | `{"ref":"main"}` |
-
-3. TEST RUN で応答が **204 No Content** になれば成功です（Actions タブに `workflow_dispatch` の実行が増えます）
-4. トークンの有効期限が切れる前に作り直して、cron-job.org のヘッダーを更新してください
-
-ワークフローの `schedule` も予備として残しています。両方が動いても、同時には走らないようになっています。
+- 呼び直された実行は、Environment `hourly-wait` の待機タイマーで約55分待ってから更新します。待機中はランナーを使いません
+- 追加のトークンや外部サービスは不要です（Actions 標準の `GITHUB_TOKEN` で呼び直せます）
+- 待機タイマーを設定し忘れても数分おきに回らないよう、ジョブ内でも待つ安全策を入れています（その場合はランナーを使って待ちます）
+- **止める**：Actions タブで待機中（Waiting）の実行をキャンセルする。**再開する**：Run workflow で手動実行する
+- 何かの理由で連鎖が途切れたときも、Run workflow で再開できます。`schedule` も予備として残しているので、もし動けば連鎖を再開します（連鎖中なら重複しません）
 
 ### 運用メモ
 
-- 更新は1時間ごと（外部 cron から。GitHub の `schedule: 23 * * * *` は予備）
+- 更新は約1時間ごと（上記の連鎖による）
 - Open-Meteo は GitHub Actions の実行環境（IP）によって一時的にアクセスを拒否（HTTP 503）することがあります。取得に失敗しても既存データが6時間以内なら正常終了し、次の実行で再取得します
 - 公開リポジトリのスケジュール実行は60日間活動がないと止まるため、毎月1日に API で自動再有効化しています
-- **データが6時間以上更新できなかったとき**だけワークフローが失敗し、GitHub から失敗通知メールが届きます（GitHub の通知設定で Actions のメールを有効にしておいてください）
+- **データが6時間以上更新できなかったとき**はワークフローが失敗します。ただし連鎖で起動した実行は起動者が GitHub Actions 自身になるため、失敗メールが届かないことがあります。ウィジェットに「データが古い」警告（12時間以上）が出たら、Actions タブを確認してください
 - ウィジェットの「不具合・要望」（⚙ 設定の中）は、ページのデータに入っている `REPORT_TO`（読めないときはウィジェット冒頭の `FALLBACK_REPORT_TO`）へ指名投稿で送られます。送信するのは利用者自身のアカウントで、エラー中ならエラー情報が自動で添えられます（地点情報は送りません）
 - 定期的な API 利用になるため、念のため各サーバーの利用規約を確認してください
 
