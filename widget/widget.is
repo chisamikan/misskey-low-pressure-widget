@@ -12,7 +12,7 @@ let PAGE_NAME = "low-pressure-data"
 let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 // =====================================================================
 
-let WIDGET_VERSION = "1.5.0"
+let WIDGET_VERSION = "1.5.1"
 let README_URL = "https://github.com/chisamikan/misskey-low-pressure-widget/blob/main/README.md"
 let FORMAT_VERSION = 1
 let HOUR = 3600000
@@ -365,12 +365,16 @@ var reportText = ""
 
 	parts.push(Ui:C:mfm({ text: "<small>気象データ: Open-Meteo.com (CC BY 4.0)</small>" }))
 	if !settingsOpen && !reportOpen && !helpOpen {
-		// ボタンは最低幅が 100px あるため、絵文字だけにして3個を1行に収める
-		parts.push(Ui:C:buttons({ buttons: [
-			{ text: "⚙", onClick: @() { settingsOpen = true; render() } },
-			{ text: "🔄", onClick: @() { load(); render() } },
-			{ text: "ℹ️", onClick: @() { helpOpen = true; render() } },
-		] }))
+		// Ui:C:buttons は1個あたり最低幅 100px で狭い列だと折り返すため、MFM の clickable で文字幅だけのリンクにする
+		parts.push(Ui:C:mfm({
+			text: "$[clickable.ev=settings ⚙]　$[clickable.ev=reload 🔄]　$[clickable.ev=help ℹ️]",
+			onClickEv: @(ev) {
+				if ev == "settings" { settingsOpen = true }
+				elif ev == "reload" { load() }
+				elif ev == "help" { helpOpen = true }
+				render()
+			},
+		}))
 	}
 	Ui:render(parts)
 }
