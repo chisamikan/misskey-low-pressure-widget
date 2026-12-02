@@ -12,7 +12,7 @@ let PAGE_NAME = "low-pressure-data"
 let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 // =====================================================================
 
-let WIDGET_VERSION = "1.5.2"
+let WIDGET_VERSION = "1.6.0"
 let README_URL = "https://github.com/chisamikan/misskey-low-pressure-widget/blob/main/README.md"
 let FORMAT_VERSION = 1
 let HOUR = 3600000
@@ -39,9 +39,7 @@ var errDetail = ""
 var pref = Mk:load("pref")
 var showName = Mk:load("showName") == true
 var settingsOpen = pref == null
-var reportOpen = false
 var helpOpen = false
-var reportText = ""
 
 // ----- 小物 -----
 @pad2(n) { if n < 10 `0{n}` else `{n}` }
@@ -136,35 +134,22 @@ var reportText = ""
 	].join(Str:lf)
 }
 
-// 成功したら true
-@report(message) {
+// Misskey の共有ページ（/share）で、報告先への指名投稿を下書きした状態の投稿フォームを開く URL。
+// 利用者は通常の投稿画面で内容を書き足して投稿する
+@reportUrl() {
 	let target = reportTarget()
-	let body = [
+	let text = [
+		target,
 		"#低気圧予報ウィジェット 不具合・要望",
-		message,
+		"",
+		"（ここに内容を書いてください）",
+		"",
 		"──",
 		diagnosis(),
 	].join(Str:lf)
-
-	if !Mk:confirm("作者に送信", `{target} に次の内容を指名投稿（ダイレクト）で送ります。{Str:lf}{Str:lf}{body}`) { return false }
-
-	let acct = target.split("@").filter(@(s) { s != "" })
-	let user = Mk:api("users/show", { username: acct[0], host: if acct.len > 1 acct[1] else null })
-	if Core:type(user) == "error" {
-		Mk:dialog("送信できませんでした", `報告先 {target} が見つかりません`, "error")
-		return false
-	}
-	let note = Mk:api("notes/create", {
-		text: `{target}{Str:lf}{body}`,
-		visibility: "specified",
-		visibleUserIds: [user.id],
-	})
-	if Core:type(note) == "error" {
-		Mk:dialog("送信できませんでした", `{note.name}`, "error")
-		return false
-	}
-	Mk:toast("送信しました。ありがとうございます！")
-	true
+	// MFM のリンク記法を壊さないよう、encode_component が残す括弧もエスケープする
+	@enc(s) { Uri:encode_component(s).replace("(", "%28").replace(")", "%29") }
+	`{SERVER_URL}/share?visibility=specified&visibleAccts={enc(target)}&text={enc(text)}`
 }
 
 // ----- 表示部品 -----
@@ -276,30 +261,6 @@ var reportText = ""
 	parts
 }
 
-@reportView() {
-	let attach = if errKind != null || isStale() { "現在のエラー情報も自動で添えます。" } else { "" }
-	[Ui:C:container({ rounded: true, padding: 8, children: [
-		Ui:C:mfm({ text: `<small>{reportTarget()} に指名投稿（ダイレクト）で送ります。{attach}地点情報は送りません。</small>` }),
-		Ui:C:textarea({
-			label: "不具合・要望の内容",
-			default: reportText,
-			onInput: @(v) { reportText = v },
-		}),
-		Ui:C:buttons({ buttons: [
-			{ text: "送信", primary: true, onClick: @() {
-				if reportText.trim() == "" {
-					Mk:dialog("内容が空です", "不具合の状況やご要望を入力してください", "warning")
-				} elif report(reportText.trim()) {
-					reportOpen = false
-					reportText = ""
-					render()
-				}
-			} },
-			{ text: "キャンセル", onClick: @() { reportOpen = false; render() } },
-		] }),
-	] })]
-}
-
 @settingsView() {
 	let items = if pref == null { [{ text: "地点を選んでください", value: "" }] } else { [] }
 	each let p, PREFS { items.push({ text: p[1], value: p[0] }) }
@@ -348,8 +309,10 @@ var reportText = ""
 		].join(Str:lf) }),
 	]
 	if reportTarget() != "" {
-		children.push(Ui:C:mfm({ text: "<small>不具合やご要望は、作者に指名投稿で送れます（地点情報は送りません）。</small>" }))
-		children.push(Ui:C:button({ text: "✉️ 不具合・要望", onClick: @() { helpOpen = false; reportOpen = true; render() } }))
+		children.push(Ui:C:mfm({ text: [
+			`[✉️ 不具合・要望を送る]({reportUrl()})`,
+			"<small>作者への指名投稿の下書きが入った投稿画面が開きます。内容を書き足して投稿してください（地点情報は含みません）。</small>",
+		].join(Str:lf) }))
 	}
 	children.push(Ui:C:button({ text: "閉じる", onClick: @() { helpOpen = false; render() } }))
 	[Ui:C:container({ rounded: true, padding: 8, children: children })]
@@ -369,20 +332,17 @@ var reportText = ""
 			if ev == "settings" {
 				settingsOpen = !settingsOpen || pref == null // 地点未選択のうちは閉じない
 				helpOpen = false
-				reportOpen = false
 			} elif ev == "reload" {
 				load()
 			} elif ev == "help" {
 				helpOpen = !helpOpen
 				settingsOpen = pref == null
-				reportOpen = false
 			}
 			render()
 		},
 	}))
 	if settingsOpen { parts = parts.concat(settingsView()) }
 	if helpOpen { parts = parts.concat(helpView()) }
-	if reportOpen { parts = parts.concat(reportView()) }
 	Ui:render(parts)
 }
 
