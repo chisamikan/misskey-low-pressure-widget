@@ -23,7 +23,7 @@ Bot アカウントは使わない（Misskey.io での Bot 凍結を避けるた
 | 項目 | 決定 |
 |---|---|
 | データ置き場 | トークンの持ち主のページ（既定 name: `low-pressure-data`）。無ければ作成 |
-| 実行環境 | GitHub Actions。`23 * * * *`（毎時）＋ 手動実行。Open-Meteo がランナー IP により 503 を返すため、取得失敗は既存データが6時間以内なら正常終了、超えたら失敗（GitHub の失敗メール） |
+| 実行環境 | GitHub Actions。起動は外部 cron（cron-job.org）から毎時 workflow_dispatch を呼ぶ（GitHub の schedule が起動しなかったため。`23 * * * *` は予備として残す）。Open-Meteo がランナー IP により 503 を返すため、取得失敗は既存データが6時間以内なら正常終了、超えたら失敗（GitHub の失敗メール） |
 | 60日停止対策 | 毎月1日の実行時に `gh api -X PUT .../workflows/update.yml/enable` |
 | 地点 | 47都道府県の県庁所在地（JIS コード 01〜47） |
 | 気圧 | `surface_pressure`（地上気圧）。Open-Meteo `models=jma_seamless` |

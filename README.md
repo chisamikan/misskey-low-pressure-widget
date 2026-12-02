@@ -66,10 +66,35 @@ let FALLBACK_REPORT_TO = ""              // ページが読めないときの報
 
 3. フォーク先の Actions タブでワークフローを有効にし、**Update pressure forecast** を手動実行（Run workflow）する。成功すると自分のページ `https://<サーバー>/@<自分>/pages/low-pressure-data` が作られる
 4. ウィジェットの `PAGE_USERNAME` を自分のユーザー名に書き換える
+5. 定期実行を外部の cron サービスに任せる（下記。推奨）
+
+### 定期実行を外部の cron から呼ぶ（推奨）
+
+GitHub Actions の予定実行（`schedule`）は保証がなく、リポジトリによっては**まったく起動しない**ことがあります。確実に毎時更新するため、[cron-job.org](https://cron-job.org/)（無料）などから GitHub API で手動実行を呼びます。
+
+1. GitHub の Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token
+   - Repository access: **Only select repositories** → このリポジトリだけ
+   - Repository permissions: **Actions: Read and write** だけ（Metadata: Read は自動で付きます）
+
+   このトークンでできるのは、このリポジトリのワークフローの起動・停止だけです。コードや Secrets には触れません。
+2. cron-job.org で CREATE CRONJOB を作る
+
+   | 項目 | 値 |
+   |---|---|
+   | URL | `https://api.github.com/repos/<自分>/<リポジトリ名>/actions/workflows/update.yml/dispatches` |
+   | Execution schedule | Every hour、分は任意（例: 23分） |
+   | Request method（ADVANCED） | `POST` |
+   | Headers（ADVANCED） | `Authorization: Bearer <手順1のトークン>`<br>`Accept: application/vnd.github+json`<br>`X-GitHub-Api-Version: 2022-11-28`<br>`Content-Type: application/json` |
+   | Request body（ADVANCED） | `{"ref":"main"}` |
+
+3. TEST RUN で応答が **204 No Content** になれば成功です（Actions タブに `workflow_dispatch` の実行が増えます）
+4. トークンの有効期限が切れる前に作り直して、cron-job.org のヘッダーを更新してください
+
+ワークフローの `schedule` も予備として残しています。両方が動いても、同時には走らないようになっています。
 
 ### 運用メモ
 
-- 更新は1時間ごと（`23 * * * *`）。GitHub の都合で数十分遅れることがあります
+- 更新は1時間ごと（外部 cron から。GitHub の `schedule: 23 * * * *` は予備）
 - Open-Meteo は GitHub Actions の実行環境（IP）によって一時的にアクセスを拒否（HTTP 503）することがあります。取得に失敗しても既存データが6時間以内なら正常終了し、次の実行で再取得します
 - 公開リポジトリのスケジュール実行は60日間活動がないと止まるため、毎月1日に API で自動再有効化しています
 - **データが6時間以上更新できなかったとき**だけワークフローが失敗し、GitHub から失敗通知メールが届きます（GitHub の通知設定で Actions のメールを有効にしておいてください）
