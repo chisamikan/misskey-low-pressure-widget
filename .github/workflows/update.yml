@@ -28,7 +28,7 @@ jobs:
   wait:
     if: ${{ inputs.wait }}
     runs-on: ubuntu-latest
-    environment: hourly-wait # Settings → Environments で Wait timer を設定（README 参照）
+    environment: hourly-wait # Settings → Environments で Wait timer を設定（docs/self-hosting.md 参照）
     timeout-minutes: 70
     steps:
       # Environment に待機タイマーが無い（フォーク直後など）と連鎖が数分おきに回ってしまうため、
