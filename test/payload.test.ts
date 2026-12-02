@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classify, weatherChar } from '../src/classify.ts';
-import { buildPayload, jstMidnight, SERIES_HOURS } from '../src/payload.ts';
+import { readFileSync } from 'node:fs';
+import { buildPayload, jstMidnight, readWidgetVersion, SERIES_HOURS } from '../src/payload.ts';
 
 test('classify: 3時間差でレベルと向きを判定する', () => {
 	//          0     1     2     3(+0)  4(+2)  5(+4)  6(±0)  7(-4.1)
@@ -41,6 +42,22 @@ test('buildPayload: t0 から96時間を切り出し、日付ラベルを作る'
 	assert.equal(p.reportTo, '@me@example.com');
 	assert.equal(p.weather['13'].length, SERIES_HOURS);
 	assert.equal(p.weather['13'].slice(0, 3), 'rcc');
+});
+
+test('readWidgetVersion: widget.is から WIDGET_VERSION を取り出す', () => {
+	assert.equal(readWidgetVersion('// x\nlet WIDGET_VERSION = "1.8.0"\nlet A = 1'), '1.8.0');
+	assert.equal(readWidgetVersion('let OTHER = "1.0"'), null);
+	// リポジトリの実ファイルからも読める
+	assert.match(readWidgetVersion(readFileSync(new URL('../widget/widget.is', import.meta.url), 'utf8')) ?? '', /^\d+\.\d+\.\d+$/);
+});
+
+test('buildPayload: widgetVersion を載せる（省略時は null）', () => {
+	const now = Date.parse('2026-12-01T09:05:00Z');
+	const start = Date.parse('2026-11-29T15:00:00Z');
+	const times = Array.from({ length: 120 }, (_, i) => start + i * 3_600_000);
+	const s = [{ code: '13', times, pressures: times.map(() => 1013), weatherCodes: times.map(() => 0) }];
+	assert.equal(buildPayload(s, now, null, '1.8.0').widgetVersion, '1.8.0');
+	assert.equal(buildPayload(s, now, null).widgetVersion, null);
 });
 
 test('weatherChar: WMO コードのカテゴリ分け', () => {

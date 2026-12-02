@@ -12,8 +12,9 @@ let PAGE_NAME = "low-pressure-data"
 let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 // =====================================================================
 
-let WIDGET_VERSION = "1.8.0"
+let WIDGET_VERSION = "1.9.0"
 let README_URL = "https://github.com/chisamikan/misskey-low-pressure-widget/blob/main/README.md"
+let WIDGET_URL = "https://github.com/chisamikan/misskey-low-pressure-widget/blob/main/widget/widget.is"
 let FORMAT_VERSION = 1
 let HOUR = 3600000
 let RANGE_HOURS = 72
@@ -121,6 +122,33 @@ var reportText = ""
 }
 
 @isStale() { data != null && Date:now() - data.generatedAt > STALE_HOURS * HOUR }
+
+// バージョン "1.8.0" 形式を比べ、a が b より古ければ true
+@versionLess(a, b) {
+	let x = a.split(".")
+	let y = b.split(".")
+	var result = false
+	var decided = false
+	for let i, Math:max(x.len, y.len) {
+		if !decided {
+			let p = if i < x.len { x[i].to_num() } else { 0 }
+			let q = if i < y.len { y[i].to_num() } else { 0 }
+			if p == null || q == null { decided = true }
+			elif p != q {
+				result = p < q
+				decided = true
+			}
+		}
+	}
+	result
+}
+
+// データに載っている最新版（更新スクリプトが widget/widget.is から読む）より古ければ、その版を返す
+@newerVersion() {
+	if data != null && Core:type(data.widgetVersion) == "str" && versionLess(WIDGET_VERSION, data.widgetVersion) {
+		data.widgetVersion
+	} else { null }
+}
 
 // 報告に自動で添える現在の状態（地点情報は含めない）
 @diagnosis() {
@@ -359,6 +387,10 @@ var reportText = ""
 
 @render() {
 	var parts = []
+	let newer = newerVersion()
+	if newer != null {
+		parts.push(Ui:C:mfm({ text: `🆕 新しいバージョン v{newer} があります。[widget.is]({WIDGET_URL}) の中身をウィジェットに貼り直してください。` }))
+	}
 	if errKind != null { parts = parts.concat(errorView()) }
 	elif pref != null && data != null { parts = parts.concat(forecastView()) }
 

@@ -6,7 +6,8 @@
 // GitHub の失敗通知メールで気づけるようにする。
 import { configFromEnv, readPageText, upsertPage } from './misskey.ts';
 import { fetchPressures } from './openmeteo.ts';
-import { buildPayload } from './payload.ts';
+import { buildPayload, readWidgetVersion } from './payload.ts';
+import { readFileSync } from 'node:fs';
 
 const STALE_FAIL_HOURS = 6;
 
@@ -27,7 +28,15 @@ try {
 	throw new Error(`予報を取得できず、データが ${STALE_FAIL_HOURS} 時間以上更新されていません${ageText}: ${e}`);
 }
 
-const payload = buildPayload(series, Date.now(), reportTo);
+// ウィジェットの更新案内用に、リポジトリにある最新の widget.is のバージョンを載せる
+let widgetVersion: string | null = null;
+try {
+	widgetVersion = readWidgetVersion(readFileSync(new URL('../widget/widget.is', import.meta.url), 'utf8'));
+} catch (e) {
+	console.warn(`::warning::widget/widget.is を読めませんでした（更新案内は出ません）: ${e}`);
+}
+
+const payload = buildPayload(series, Date.now(), reportTo, widgetVersion);
 const url = await upsertPage(cfg, pageName, JSON.stringify(payload));
 console.log(`更新しました: ${url}（${payload.generatedLabel} 生成）`);
 
