@@ -21,10 +21,6 @@ permissions:
   contents: read
   actions: write # 次回の予約と、60日停止対策の再有効化に使う
 
-concurrency:
-  group: update
-  cancel-in-progress: false
-
 env:
   WAIT_MINUTES: 55
 
@@ -50,6 +46,10 @@ jobs:
 
   update:
     needs: wait
+    # 同時実行の制限は更新ジョブだけにかける（ワークフロー全体にかけると、待機中の連鎖の実行が手動実行を最大55分止めてしまう）
+    concurrency:
+      group: update
+      cancel-in-progress: false
     if: ${{ !cancelled() && needs.wait.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
