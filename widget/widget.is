@@ -12,7 +12,7 @@ let PAGE_NAME = "low-pressure-data"
 let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 // =====================================================================
 
-let WIDGET_VERSION = "1.4.0"
+let WIDGET_VERSION = "1.5.0"
 let README_URL = "https://github.com/chisamikan/misskey-low-pressure-widget/blob/main/README.md"
 let FORMAT_VERSION = 1
 let HOUR = 3600000
@@ -40,6 +40,7 @@ var pref = Mk:load("pref")
 var showName = Mk:load("showName") == true
 var settingsOpen = pref == null
 var reportOpen = false
+var helpOpen = false
 var reportText = ""
 
 // ----- 小物 -----
@@ -326,51 +327,49 @@ var reportText = ""
 				render()
 			},
 		}),
-	].concat(settingsButtons()) })]
-}
-
-// 設定パネル下部のボタン。ボタンは最低幅が 100px あり、ウィジェットの列では1行に2個までしか並ばないため、
-// 常設は「設定」「更新」の2個にして、残りは設定パネル内に置く
-@settingsButtons() {
-	let btns = []
-	if reportTarget() != "" {
-		btns.push({ text: "✉️ 不具合・要望", onClick: @() { settingsOpen = false; reportOpen = true; render() } })
-	}
-	btns.push({ text: "ℹ️ 使い方", onClick: showHelp })
-	[
-		Ui:C:buttons({ buttons: btns }),
 		Ui:C:button({ text: "閉じる", disabled: pref == null, onClick: @() { settingsOpen = false; render() } }),
-	]
+	] })]
 }
 
-// AiScript には URL を開く関数がないため、MFM が使えるダイアログにリンクを載せる
-@showHelp() {
-	Mk:dialog("使い方", [
-		"直近72時間で気圧が大きく変化する時間帯を表示します。",
-		"",
-		"🟩 安定　🟨 注意（3時間で±2hPa以上）　🟥 警戒（±4hPa以上）",
-		"↑ は上昇、↓ は下降です。「○○現在：」の横には現在の天気を表示します（○○はデータの更新時刻）。",
-		"",
-		"・🔄 更新：データを再読み込み",
-		"・⚙ 設定：地点の選択、地域名の表示切り替え",
-		"・⚙ 設定 →「✉️ 不具合・要望」：作者に指名投稿で送信（地点情報は送りません）",
-		"",
-		`詳しくは [README]({README_URL}) をご覧ください。`,
-	].join(Str:lf), "info")
+// ヘルプ。ボタンを置くためダイアログではなくパネルで開く（MFM のリンクはパネル内でも押せる）
+@helpView() {
+	let children = [
+		Ui:C:mfm({ text: [
+			"**ヘルプ**",
+			"直近72時間で気圧が大きく変化する時間帯を表示します。",
+			"🟩 安定　🟨 注意（3時間で±2hPa以上）　🟥 警戒（±4hPa以上）",
+			"↑ は上昇、↓ は下降です。「○○現在：」の横には現在の天気を表示します（○○はデータの更新時刻）。",
+			"",
+			"⚙ 設定：地点の選択、地域名の表示切り替え",
+			"🔄 更新：データを再読み込み",
+			"ℹ️ ヘルプ：この画面",
+			"",
+			`詳しくは [README]({README_URL}) をご覧ください。`,
+		].join(Str:lf) }),
+	]
+	if reportTarget() != "" {
+		children.push(Ui:C:mfm({ text: "<small>不具合やご要望は、作者に指名投稿で送れます（地点情報は送りません）。</small>" }))
+		children.push(Ui:C:button({ text: "✉️ 不具合・要望", onClick: @() { helpOpen = false; reportOpen = true; render() } }))
+	}
+	children.push(Ui:C:button({ text: "閉じる", onClick: @() { helpOpen = false; render() } }))
+	[Ui:C:container({ rounded: true, padding: 8, children: children })]
 }
 
 @render() {
 	var parts = []
 	if settingsOpen { parts = parts.concat(settingsView()) }
+	if helpOpen { parts = parts.concat(helpView()) }
 	if reportOpen { parts = parts.concat(reportView()) }
 	if errKind != null { parts = parts.concat(errorView()) }
 	elif pref != null && data != null { parts = parts.concat(forecastView()) }
 
 	parts.push(Ui:C:mfm({ text: "<small>気象データ: Open-Meteo.com (CC BY 4.0)</small>" }))
-	if !settingsOpen && !reportOpen {
+	if !settingsOpen && !reportOpen && !helpOpen {
+		// ボタンは最低幅が 100px あるため、絵文字だけにして3個を1行に収める
 		parts.push(Ui:C:buttons({ buttons: [
-			{ text: "⚙ 設定", onClick: @() { settingsOpen = true; render() } },
-			{ text: "🔄 更新", onClick: @() { load(); render() } },
+			{ text: "⚙", onClick: @() { settingsOpen = true; render() } },
+			{ text: "🔄", onClick: @() { load(); render() } },
+			{ text: "ℹ️", onClick: @() { helpOpen = true; render() } },
 		] }))
 	}
 	Ui:render(parts)
