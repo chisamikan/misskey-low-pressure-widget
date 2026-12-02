@@ -12,7 +12,7 @@ let PAGE_NAME = "low-pressure-data"
 let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 // =====================================================================
 
-let WIDGET_VERSION = "1.5.2"
+let WIDGET_VERSION = "1.6.2"
 let README_URL = "https://github.com/chisamikan/misskey-low-pressure-widget/blob/main/README.md"
 let FORMAT_VERSION = 1
 let HOUR = 3600000
@@ -288,7 +288,7 @@ var reportText = ""
 		Ui:C:buttons({ buttons: [
 			{ text: "送信", primary: true, onClick: @() {
 				if reportText.trim() == "" {
-					Mk:dialog("内容が空です", "不具合の状況やご要望を入力してください", "warning")
+					Mk:dialog("内容が空です", "不具合の状況や要望を入力してください", "warning")
 				} elif report(reportText.trim()) {
 					reportOpen = false
 					reportText = ""
@@ -338,17 +338,18 @@ var reportText = ""
 			"**ヘルプ**",
 			"直近72時間で気圧が大きく変化する時間帯を表示します。",
 			"🟩 安定　🟨 注意（3時間で±2hPa以上）　🟥 警戒（±4hPa以上）",
-			"↑ は上昇、↓ は下降です。「○○現在：」の横には現在の天気を表示します（○○はデータの更新時刻）。",
+			"↑ は上昇、↓ は下降です。",
+			"「○○現在：」の横に現在の天気を表示します。○○はデータの更新時刻です。",
 			"",
 			"⚙ 設定：地点の選択、地域名の表示切り替え",
 			"🔄 更新：データを再読み込み",
 			"ℹ️ ヘルプ：この画面",
 			"",
-			`詳しくは [README]({README_URL}) をご覧ください。`,
+			`詳しくは [README]({README_URL}) を見てください。`,
 		].join(Str:lf) }),
 	]
 	if reportTarget() != "" {
-		children.push(Ui:C:mfm({ text: "<small>不具合やご要望は、作者に指名投稿で送れます（地点情報は送りません）。</small>" }))
+		children.push(Ui:C:mfm({ text: "<small>不具合や要望は、作者に指名投稿で送れます（地点情報は送りません）。</small>" }))
 		children.push(Ui:C:button({ text: "✉️ 不具合・要望", onClick: @() { helpOpen = false; reportOpen = true; render() } }))
 	}
 	children.push(Ui:C:button({ text: "閉じる", onClick: @() { helpOpen = false; render() } }))
