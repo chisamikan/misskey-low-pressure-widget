@@ -2,9 +2,9 @@ name: Update pressure forecast
 
 on:
   schedule:
-    # 毎時（0分の混雑を避けて17分）。Open-Meteo がランナー IP によって 503 を返すことがあるため、
+    # 毎時（0分の混雑を避けて23分）。Open-Meteo がランナー IP によって 503 を返すことがあるため、
     # 毎時試行してどれかが成功すればよい作りにしている（src/update.ts 参照）
-    - cron: '17 * * * *'
+    - cron: '23 * * * *'
   workflow_dispatch:
 
 permissions:
