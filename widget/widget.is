@@ -159,7 +159,7 @@ var reportText = ""
 	[
 		`状態: {state}`,
 		`ウィジェット: v{WIDGET_VERSION}`,
-		`データ形式: {if data != null data.format else "-"}`,
+		`データ形式: {if data != null "正常" else "不明"}`,
 		`データ更新: {if data != null data.generatedLabel else "-"}`,
 	].join(Str:lf)
 }
@@ -174,7 +174,7 @@ var reportText = ""
 		diagnosis(),
 	].join(Str:lf)
 
-	if !Mk:confirm("作者に送信", `{target} に次の内容を指名投稿（ダイレクト）で送ります。{Str:lf}{Str:lf}{body}`) { return false }
+	if !Mk:confirm("作者に送信", `{target} に次の内容をDMで送ります。{Str:lf}{Str:lf}{body}`) { return false }
 
 	let acct = target.split("@").filter(@(s) { s != "" })
 	let user = Mk:api("users/show", { username: acct[0], host: if acct.len > 1 acct[1] else null })
@@ -307,7 +307,7 @@ var reportText = ""
 @reportView() {
 	let attach = if errKind != null || isStale() { "現在のエラー情報も自動で添えます。" } else { "" }
 	[Ui:C:container({ rounded: true, padding: 8, children: [
-		Ui:C:mfm({ text: `<small>{reportTarget()} に指名投稿（ダイレクト）で送ります。{attach}地点情報は送りません。</small>` }),
+		Ui:C:mfm({ text: `<small>{reportTarget()} にDMで連絡できます。{attach}地点情報は送りません。</small>` }),
 		Ui:C:textarea({
 			label: "不具合・要望の内容",
 			default: reportText,
@@ -378,7 +378,7 @@ var reportText = ""
 		].join(Str:lf) }),
 	]
 	if reportTarget() != "" {
-		children.push(Ui:C:mfm({ text: "<small>不具合や要望は、作者に指名投稿で送れます（地点情報は送りません）。</small>" }))
+		children.push(Ui:C:mfm({ text: "<small>不具合や要望は、作者にDMで送れます（地点情報は送りません）。</small>" }))
 		children.push(Ui:C:button({ text: "✉️ 不具合・要望", onClick: @() { helpOpen = false; reportOpen = true; render() } }))
 	}
 	children.push(Ui:C:button({ text: "閉じる", onClick: @() { helpOpen = false; render() } }))
