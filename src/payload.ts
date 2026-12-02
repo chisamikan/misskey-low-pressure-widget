@@ -6,7 +6,8 @@ export const SERIES_HOURS = 96;
 
 const HOUR = 3_600_000;
 const JST_OFFSET = 9 * HOUR;
-const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
+const dayLabel = new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', weekday: 'short' });
+const timeLabel = new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export type Series = {
 	code: string;
@@ -34,18 +35,12 @@ export function jstMidnight(ms: number): number {
 	return Math.floor((ms + JST_OFFSET) / (24 * HOUR)) * 24 * HOUR - JST_OFFSET;
 }
 
-/** JST の暦情報。Date の UTC getter に +9h した値を読むことで実行環境の TZ に依存しない */
-function jst(ms: number) {
-	const d = new Date(ms + JST_OFFSET);
-	return { month: d.getUTCMonth() + 1, day: d.getUTCDate(), weekday: d.getUTCDay(), hour: d.getUTCHours(), minute: d.getUTCMinutes() };
-}
-
 /** widget.is のソースから WIDGET_VERSION を取り出す。見つからなければ null */
 export function readWidgetVersion(source: string): string | null {
 	return source.match(/^let WIDGET_VERSION = "(\d+(?:\.\d+)*)"/m)?.[1] ?? null;
 }
 
-export function buildPayload(series: readonly Series[], now: number, reportTo: string | null, widgetVersion: string | null = null): Payload {
+export function buildPayload(series: readonly Series[], now: number, reportTo: string | null, widgetVersion: string | null): Payload {
 	const t0 = jstMidnight(now);
 	const points: Record<string, string> = {};
 	const weather: Record<string, string> = {};
@@ -58,17 +53,12 @@ export function buildPayload(series: readonly Series[], now: number, reportTo: s
 		weather[s.code] = cut(s.weatherCodes.map(weatherChar).join(''));
 	}
 
-	const days: string[] = [];
-	for (let i = 0; i < SERIES_HOURS / 24; i++) {
-		const d = jst(t0 + i * 24 * HOUR);
-		days.push(`${d.month}/${d.day}(${WEEKDAYS[d.weekday]})`);
-	}
-	const g = jst(now);
+	const days = Array.from({ length: SERIES_HOURS / 24 }, (_, i) => dayLabel.format(t0 + i * 24 * HOUR));
 
 	return {
 		format: FORMAT_VERSION,
 		generatedAt: now,
-		generatedLabel: `${g.month}/${g.day} ${String(g.hour).padStart(2, '0')}:${String(g.minute).padStart(2, '0')}`,
+		generatedLabel: timeLabel.format(now),
 		t0,
 		days,
 		reportTo,

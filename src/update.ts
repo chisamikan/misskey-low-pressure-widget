@@ -4,14 +4,16 @@
 // 再試行しても IP が変わらないため回復しない。そこで毎時実行し、取得に失敗しても
 // ページのデータがまだ新しければ正常終了する。古くなっているときだけ失敗させ、
 // GitHub の失敗通知メールで気づけるようにする。
-import { configFromEnv, readPageText, upsertPage } from './misskey.ts';
+import { readPageText, upsertPage } from './misskey.ts';
 import { fetchPressures } from './openmeteo.ts';
 import { buildPayload, readWidgetVersion } from './payload.ts';
 import { readFileSync } from 'node:fs';
 
 const STALE_FAIL_HOURS = 6;
 
-const cfg = configFromEnv();
+const { MISSKEY_URL: url, MISSKEY_TOKEN: token } = process.env;
+if (!url || !token) throw new Error('環境変数 MISSKEY_URL と MISSKEY_TOKEN を設定してください');
+const cfg = { url, token };
 const pageName = process.env.PAGE_NAME || 'low-pressure-data';
 const reportTo = process.env.REPORT_TO || null;
 
@@ -37,8 +39,8 @@ try {
 }
 
 const payload = buildPayload(series, Date.now(), reportTo, widgetVersion);
-const url = await upsertPage(cfg, pageName, JSON.stringify(payload));
-console.log(`更新しました: ${url}（${payload.generatedLabel} 生成）`);
+const pageUrl = await upsertPage(cfg, pageName, JSON.stringify(payload));
+console.log(`更新しました: ${pageUrl}（${payload.generatedLabel} 生成）`);
 
 async function currentDataAgeHours(): Promise<number | null> {
 	try {
