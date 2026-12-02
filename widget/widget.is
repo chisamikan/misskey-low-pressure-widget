@@ -12,7 +12,7 @@ let PAGE_NAME = "low-pressure-data"
 let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 // =====================================================================
 
-let WIDGET_VERSION = "1.7.1"
+let WIDGET_VERSION = "1.8.0"
 let README_URL = "https://github.com/chisamikan/misskey-low-pressure-widget/blob/main/README.md"
 let FORMAT_VERSION = 1
 let HOUR = 3600000
@@ -335,7 +335,8 @@ var reportText = ""
 @helpView() {
 	let children = [
 		Ui:C:mfm({ text: [
-			"**ヘルプ**",
+			"**低気圧予報ウィジェット**",
+			`<small>v{WIDGET_VERSION}</small>`,
 			"直近72時間で気圧が大きく変化する時間帯を表示します。",
 			"🟩 安定　🟨 注意（3時間で±2hPa以上）　🟥 警戒（±4hPa以上）",
 			"↑ は上昇、↓ は下降です。",
@@ -367,7 +368,7 @@ var reportText = ""
 	// テキストリンクだと分かるようリンク色にする（MFM には下線が無いため色だけ）
 	let reportLink = if reportTarget() != "" { "　$[clickable.ev=report $[fg.color=44a4c1 不具合・要望]]" } else { "" }
 	parts.push(Ui:C:mfm({
-		text: `$[clickable.ev=settings ⚙]　$[clickable.ev=reload 🔄]　$[clickable.ev=help ℹ️]{reportLink}`,
+		text: `$[clickable.ev=settings ⚙]　$[clickable.ev=reload 🔄]　$[clickable.ev=help ℹ️]{reportLink}　<small>v{WIDGET_VERSION}</small>`,
 		onClickEv: @(ev) {
 			if ev == "settings" {
 				settingsOpen = !settingsOpen || pref == null // 地点未選択のうちは閉じない
