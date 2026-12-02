@@ -48,7 +48,7 @@ jobs:
     needs: wait
     # 同時実行の制限は更新ジョブだけにかける（ワークフロー全体にかけると、待機中の連鎖の実行が手動実行を最大55分止めてしまう）
     concurrency:
-      group: update
+      group: pressure-update
       cancel-in-progress: false
     if: ${{ !cancelled() && needs.wait.result != 'failure' }}
     runs-on: ubuntu-latest
