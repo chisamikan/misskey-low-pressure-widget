@@ -1,0 +1,24 @@
+name: Sync fork with upstream
+
+# フォーク先で、フォーク元（upstream）の main の更新を毎日取り込む。
+# フォーク元のリポジトリでは何もしない。
+# 取り込めないとき（フォーク先で独自に変更していて衝突する、フォーク元がワークフローファイルを
+# 変更した、など）は失敗する。そのときは GitHub の画面の「Sync fork」から手動で取り込む（docs/self-hosting.md 参照）。
+on:
+  schedule:
+    - cron: '47 18 * * *' # 毎日 3:47（日本時間）
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: ${{ github.repository != 'chisamikan/misskey-low-pressure-widget' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: フォーク元の更新を取り込む
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh repo sync "${{ github.repository }}" --branch main

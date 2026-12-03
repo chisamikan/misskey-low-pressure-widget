@@ -75,6 +75,7 @@ jobs:
         run: |
           if [ "$(date -u +%d)" = "01" ]; then
             gh api -X PUT "repos/${{ github.repository }}/actions/workflows/update.yml/enable"
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/sync-upstream.yml/enable"
             echo "ワークフローを再有効化しました"
           fi
 
