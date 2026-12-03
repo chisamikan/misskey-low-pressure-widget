@@ -12,7 +12,7 @@ let PAGE_NAME = "low-pressure-data"
 let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 // =====================================================================
 
-let WIDGET_VERSION = "1.12.0"
+let WIDGET_VERSION = "1.13.0"
 let AUTHOR_ACCOUNT = "@chisamikan@misskey.io" // 作者のアカウント（フォークしても書き換えない）
 let SOURCE_URL = "https://github.com/chisamikan/misskey-low-pressure-widget"
 let FORMAT_VERSION = 1
@@ -41,6 +41,8 @@ var pref = Mk:load("pref")
 var showName = Mk:load("showName") == true
 var fallingOnly = Mk:load("fallingOnly") == true // 気圧の上昇（↑）を安定として扱う
 var darkMode = Mk:load("darkMode") == true // 表示の対象外のマスを ⬜ でなく ⬛ にする
+var showGrid = Mk:load("showGrid") != false // 3時間ごとのマスの表。既定で表示
+var cvdColors = Mk:load("cvdColors") == true // 色覚の多様性に配慮して、安定を 🟩 でなく 🟦 にする
 var settingsOpen = pref == null
 var reportOpen = false
 var reportText = ""
@@ -76,7 +78,8 @@ var reportText = ""
 	else { "" }
 }
 @levelIcon(lv) {
-	if lv == 2 { "🟥" } elif lv == 1 { "🟨" } elif lv == 0 { "🟩" } elif darkMode { "⬛" } else { "⬜" }
+	// 🟦🟨🟥 は 🟩🟨🟥 より、1型・2型の色覚で見分けやすい（緑と黄・赤が近く見えるため、緑を青に替える）
+	if lv == 2 { "🟥" } elif lv == 1 { "🟨" } elif lv == 0 { if cvdColors "🟦" else "🟩" } elif darkMode { "⬛" } else { "⬜" }
 }
 // 天気カテゴリ（更新スクリプトの weatherChar）→ 絵文字。不明なら空
 @weatherIcon(w) {
@@ -291,10 +294,12 @@ var reportText = ""
 		"── 要注意の時間帯 ──",
 		if segs.len == 0 { "72時間以内はありません 🎉" } else { segs.join(Str:lf) },
 	].join(Str:lf) }))
-	parts.push(Ui:C:mfm({ text: [
-		"<small>3時間ごと　午前（0〜9時）｜午後（12〜21時）</small>",
-		bandLines(series, from, to).join(Str:lf),
-	].join(Str:lf) }))
+	if showGrid {
+		parts.push(Ui:C:mfm({ text: [
+			"<small>3時間ごと　午前（0〜9時）｜午後（12〜21時）</small>",
+			bandLines(series, from, to).join(Str:lf),
+		].join(Str:lf) }))
+	}
 
 	if isStale() {
 		parts.push(Ui:C:mfm({ text: `⚠ データが古い可能性があります（最終更新: {data.generatedLabel}）` }))
@@ -316,7 +321,7 @@ var reportText = ""
 @reportView() {
 	let attach = if errKind != null || isStale() { "現在のエラー情報も自動で添えます。" } else { "" }
 	[Ui:C:container({ rounded: true, padding: 8, children: [
-		Ui:C:mfm({ text: `<small>{reportTarget()} にDMで連絡できます。{attach}地点情報は送りません。</small>` }),
+		Ui:C:mfm({ text: `<small>{reportTarget()} にDMで連絡できます。{attach}地点情報は送りません。すべてに返信・対応できるとは限りません。</small>` }),
 		Ui:C:textarea({
 			label: "不具合・要望の内容",
 			default: reportText,
@@ -366,11 +371,21 @@ var reportText = ""
 		}),
 		Ui:C:switch({
 			label: "気圧の下降だけ表示する",
-			caption: "オンにすると、気圧が上がる時間帯（↗️⬆️）は安定（🟩）として表示します",
+			caption: `オンにすると、気圧が上がる時間帯（↗️⬆️）は安定（{levelIcon(0)}）として表示します`,
 			default: fallingOnly,
 			onChange: @(v) {
 				fallingOnly = v
 				Mk:save("fallingOnly", v)
+				render()
+			},
+		}),
+		Ui:C:switch({
+			label: "3時間ごとの表を表示する",
+			caption: "オフにすると、表を隠して短く表示します（要注意の時間帯は表示したまま）",
+			default: showGrid,
+			onChange: @(v) {
+				showGrid = v
+				Mk:save("showGrid", v)
 				render()
 			},
 		}),
@@ -381,6 +396,16 @@ var reportText = ""
 			onChange: @(v) {
 				darkMode = v
 				Mk:save("darkMode", v)
+				render()
+			},
+		}),
+		Ui:C:switch({
+			label: "色の見分けやすさ",
+			caption: "赤と緑が見分けにくい方向けに、安定のマスを 🟩 から 🟦 に変えます",
+			default: cvdColors,
+			onChange: @(v) {
+				cvdColors = v
+				Mk:save("cvdColors", v)
 				render()
 			},
 		}),
@@ -400,6 +425,8 @@ var reportText = ""
 	if data != null && Core:type(data.readmeUrl) == "str" && data.readmeUrl != "" { data.readmeUrl }
 	else { `{sourceUrl()}/blob/HEAD/README.md` }
 }
+// 変更点の記録。フォーク版ではフォーク先のもの（フォーク元の更新を取り込むので中身は同じ）
+@changelogUrl() { `{sourceUrl()}/blob/HEAD/CHANGELOG.md` }
 @widgetUrl() {
 	if data != null && Core:type(data.widgetUrl) == "str" && data.widgetUrl != "" { data.widgetUrl }
 	else { `{sourceUrl()}/blob/HEAD/widget/widget.is` }
@@ -410,11 +437,11 @@ var reportText = ""
 	let lines = [
 		"直近72時間で気圧が大きく変化する時間帯を表示します。",
 		"",
-		"🟩 安定　🟨 注意（3時間で±2hPa以上）　🟥 警戒（±4hPa以上）",
+		`{levelIcon(0)} 安定　🟨 注意（3時間で±2hPa以上）　🟥 警戒（±4hPa以上）`,
 		`↗️ 上昇　↘️ 下降（🟥 のときは ⬆️ ⬇️）です。{if fallingOnly "（いまは下降だけ表示しています）" else ""}`,
 		"「○○現在：」の横に現在の天気を表示します。○○はデータの更新時刻です。",
 		"",
-		"⚙ 設定：地点の選択、地域名の表示切り替え、下降だけ表示の切り替え、ダークモード",
+		"⚙ 設定：地点の選択、地域名の表示、下降だけ表示、3時間ごとの表の表示、ダークモード、色の見分けやすさ",
 		"🔄 更新：データを再読み込み",
 		"❓ ヘルプ：この画面",
 		"ℹ️ 情報：バージョン・作者・ライセンスなど",
@@ -447,7 +474,7 @@ var reportText = ""
 	var parts = []
 	let newer = newerVersion()
 	if newer != null {
-		parts.push(Ui:C:mfm({ text: `🆕 新しいバージョン v{newer} があります。[widget.is]({widgetUrl()}) の中身をウィジェットに貼り直してください。` }))
+		parts.push(Ui:C:mfm({ text: `🆕 新しいバージョン v{newer} があります。[widget.is]({widgetUrl()}) の中身をウィジェットに貼り直してください。[変更点]({changelogUrl()})` }))
 	}
 	if errKind != null { parts = parts.concat(errorView()) }
 	elif pref != null && data != null { parts = parts.concat(forecastView()) }
