@@ -1,18 +1,47 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { customizeWidget, distUrls, serverReadme } from '../src/dist.ts';
+import { customizeWidget, distOwners, distUrls, indexReadme, serverReadme } from '../src/dist.ts';
 import { readWidgetVersion } from '../src/payload.ts';
 
 const settings = { host: 'misskey.example', username: 'op', pageName: 'my-data', reportTo: '@op@misskey.example' };
 const widget = readFileSync(new URL('../widget/widget.is', import.meta.url), 'utf8');
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 
-test('distUrls: widget ブランチの README と widget.is を指す', () => {
-	assert.deepEqual(distUrls('https://github.com/me/repo'), {
-		readmeUrl: 'https://github.com/me/repo/blob/widget/README.md',
-		widgetUrl: 'https://github.com/me/repo/blob/widget/widget/widget.is',
+test('distUrls: widget ブランチの、そのサーバーのフォルダの README と widget.is を指す', () => {
+	assert.deepEqual(distUrls('https://github.com/me/repo', 'misskey.example'), {
+		readmeUrl: 'https://github.com/me/repo/blob/widget/misskey.example/README.md',
+		widgetUrl: 'https://github.com/me/repo/blob/widget/misskey.example/widget/widget.is',
 	});
+});
+
+test('distOwners: フォーク版は1台目から全部、本家は1台目のホストを除く', () => {
+	const servers = [
+		{ index: 1, host: 'misskey.io' },
+		{ index: 3, host: 'c.example' },
+		{ index: 2, host: 'b.example' },
+	];
+	assert.deepEqual([...distOwners(servers, false)], [['misskey.io', 1], ['b.example', 2], ['c.example', 3]]);
+	assert.deepEqual([...distOwners(servers, true)], [['b.example', 2], ['c.example', 3]]);
+});
+
+test('distOwners: 同じホストは番号の小さいほうだけが受け持つ', () => {
+	const servers = [
+		{ index: 5, host: 'b.example' },
+		{ index: 2, host: 'b.example' },
+		{ index: 1, host: 'misskey.io' },
+		{ index: 3, host: 'misskey.io' }, // 本家の1台目と同じホストは、本家ではフォルダを作らない
+		{ index: 4, host: null }, // URL の設定が壊れている
+	];
+	assert.deepEqual([...distOwners(servers, false)], [['misskey.io', 1], ['b.example', 2]]);
+	assert.deepEqual([...distOwners(servers, true)], [['b.example', 2]]);
+});
+
+test('indexReadme: サーバーのフォルダへのリンクを並べる', () => {
+	const out = indexReadme(['b.example', 'a.example:3000'], false);
+	assert.match(out, /- \[a\.example:3000\]\(\.\/a\.example:3000\/\)\n- \[b\.example\]\(\.\/b\.example\/\)/);
+	assert.doesNotMatch(out, /misskey\.io のアカウントの方/);
+	assert.match(indexReadme(['b.example'], true), /misskey\.io のアカウントの方/);
 });
 
 test('customizeWidget: 実際の widget.is の設定3行だけを書き換える', () => {

@@ -1,8 +1,12 @@
-// フォーク版の配布用ファイル（そのサーバー用に設定済みの widget.is と README）を作る。
+// 配布用ファイル（サーバーごとに設定済みの widget.is と README）を作る。
 // 更新スクリプトが DIST_DIR に書き出し、ワークフローが widget ブランチに置く。
+// widget ブランチの中身:
+//   README.md                       … サーバーの一覧
+//   <ホスト名>/README.md             … そのサーバー用の README
+//   <ホスト名>/widget/widget.is      … そのサーバー用に設定済みのウィジェット
 // main は書き換えないので、フォーク元の更新の取り込みとはぶつからない。
 
-/** フォーク元のリポジトリ。ここ以外で動いていればフォーク版として配布用ファイルを作る */
+/** 本家のリポジトリ。本家の1台目（misskey.io）は main の widget.is と README で配るので、配布用ファイルを作らない */
 export const UPSTREAM_REPO = 'chisamikan/misskey-low-pressure-widget';
 /** 配布用ファイルを置くブランチ */
 export const DIST_BRANCH = 'widget';
@@ -16,11 +20,26 @@ export type DistSettings = {
 	reportTo: string;
 };
 
-export function distUrls(sourceUrl: string) {
+export function distUrls(sourceUrl: string, host: string) {
 	return {
-		readmeUrl: `${sourceUrl}/blob/${DIST_BRANCH}/README.md`,
-		widgetUrl: `${sourceUrl}/blob/${DIST_BRANCH}/widget/widget.is`,
+		readmeUrl: `${sourceUrl}/blob/${DIST_BRANCH}/${host}/README.md`,
+		widgetUrl: `${sourceUrl}/blob/${DIST_BRANCH}/${host}/widget/widget.is`,
 	};
+}
+
+/**
+ * 配布用フォルダを作るホスト → そのフォルダを受け持つサーバーの番号。
+ * 同じホストが複数あれば番号の小さいほうだけが受け持つ（アカウントの引っ越し中に、古いページも更新し続けるため）。
+ * 本家では1台目のホストを除く（main で配っているため）。
+ */
+export function distOwners(servers: readonly { index: number; host: string | null }[], isUpstream: boolean): Map<string, number> {
+	const sorted = [...servers].sort((a, b) => a.index - b.index);
+	const excluded = new Set(isUpstream ? sorted.filter(s => s.index === 1).map(s => s.host) : []);
+	const owners = new Map<string, number>();
+	for (const s of sorted) {
+		if (s.host && !excluded.has(s.host) && !owners.has(s.host)) owners.set(s.host, s.index);
+	}
+	return owners;
 }
 
 /** widget.is 冒頭の設定を、そのサーバー用の値に書き換える */
@@ -61,4 +80,27 @@ export function serverReadme(readme: string, s: DistSettings): string {
 		out = out.replace(re, () => text);
 	}
 	return out;
+}
+
+/** widget ブランチの一番上に置く、サーバーの一覧 */
+export function indexReadme(hosts: readonly string[], isUpstream: boolean): string {
+	const upstreamUrl = `https://github.com/${UPSTREAM_REPO}`;
+	const lines = [
+		'# 気圧変動つらあじウィジェット（サーバー別）',
+		'',
+		`[気圧変動つらあじウィジェット](${upstreamUrl}) を、次の Misskey サーバー向けに設定済みの状態で配布しています。`,
+		'自分のアカウントがあるサーバーを選び、開いたページの「セットアップ」のとおりに追加してください。',
+		'',
+		// ホスト名にポート番号（: を含む）があってもリンクとして読まれるよう ./ を付ける
+		...[...hosts].sort().map(h => `- [${h}](./${h}/)`),
+		'',
+	];
+	if (isUpstream) lines.push(`misskey.io のアカウントの方は、[こちらの README](${upstreamUrl}#readme) のとおりに追加してください。`, '');
+	lines.push(
+		`一覧にないサーバーでは、このページのウィジェットは使えません。そのサーバー用のものを用意している人がいれば、その人から案内された URL のものを使ってください。自分で用意する方法は [self-hosting.md](${upstreamUrl}/blob/main/docs/self-hosting.md) にまとめています。`,
+		'',
+		'> このブランチは、データの更新のたびに自動で作り直されます。手で書き換えないでください。',
+		'',
+	);
+	return lines.join('\n');
 }

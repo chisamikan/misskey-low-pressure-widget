@@ -33,8 +33,8 @@ Bot アカウントは使わない（Misskey.io での Bot 凍結を避けるた
 | プライバシー | 地域名は既定で非表示。地点選択は ⚙ 設定パネル内。設定は `Mk:save` |
 | 異常表示 | 取得失敗（再読み込み）／形式不正／12時間以上古い を区別 |
 | エラー報告 | ウィジェット: リンク列の「不具合・要望」（常設の操作は ⚙ 🔄 ❓ ℹ️ 不具合・要望 の MFM clickable リンク。Ui:C:buttons は1個あたり最低幅 100px で狭い列だと折り返すため） → 自由記述＋現在の状態を確認後にDM（地点は含めない）。更新失敗: GitHub 標準の失敗メール |
-| 報告先 | 環境変数 `REPORT_TO`（必須。未設定なら更新スクリプトが失敗する）→ ページのデータに埋め込み。ウィジェット冒頭に予備設定 |
-| 他サーバー | リポジトリをフォークして Secrets を設定。更新スクリプトがそのサーバー用に設定済みの widget.is と README を作り、ワークフローが `widget` ブランチ（履歴なしの1コミット）に置く。main は書き換えない |
+| 報告先 | 環境変数 `REPORT_TO`（必須。未設定ならそのサーバーの更新が失敗する。2台目以降は `REPORT_TO_2` などで個別に設定でき、無ければ `REPORT_TO`）→ ページのデータに埋め込み。ウィジェット冒頭に予備設定 |
+| 他サーバー | 1つのリポジトリで複数サーバーを更新できる（1台目は `MISSKEY_URL` など、2台目以降は `MISSKEY_URL_2` のように番号付き。`src/servers.ts`）。予報は1回だけ取得し、全サーバーに書き込む。一部が失敗しても残りは更新を続け、最後にまとめて失敗にする。更新スクリプトがサーバーごとに設定済みの widget.is と README を作り、ワークフローが `widget` ブランチ（履歴なしの1コミット。`<ホスト名>/` のフォルダとサーバー一覧の README）に置く。本家の1台目（misskey.io）は main で配るので作らない。同じホストが複数あれば番号の小さいほうだけ作る。更新に失敗したサーバーのフォルダは前回のものを残す。main は書き換えない |
 | ライセンス | MIT。Open-Meteo (CC BY 4.0・非商用) のクレジットを表示 |
 
 ## データ形式（format 1）
@@ -53,14 +53,14 @@ Bot アカウントは使わない（Misskey.io での Bot 凍結を避けるた
   "weather": { "01": "<96文字>", ..., "47": "<96文字>" },  // 後から追加した任意項目
   "widgetVersion": "1.9.0",           // 後から追加した任意項目。null 可
   "sourceUrl": "https://github.com/chisamikan/misskey-low-pressure-widget",  // 後から追加した任意項目。null 可
-  "readmeUrl": "https://github.com/you/fork/blob/widget/README.md",          // 後から追加した任意項目。フォーク版のみ。null 可
-  "widgetUrl": "https://github.com/you/fork/blob/widget/widget/widget.is"    // 後から追加した任意項目。フォーク版のみ。null 可
+  "readmeUrl": "https://github.com/you/fork/blob/widget/misskey.example/README.md",          // 後から追加した任意項目。null 可
+  "widgetUrl": "https://github.com/you/fork/blob/widget/misskey.example/widget/widget.is"    // 後から追加した任意項目。null 可
 }
 ```
 
 `sourceUrl` は format 1 に後から追加した任意項目。更新スクリプトが GitHub Actions の `GITHUB_SERVER_URL` と `GITHUB_REPOSITORY` から作るので、フォーク版では自動でフォーク先の URL になる。ウィジェットは ℹ️ の「ソースコード」に使い、無ければ widget.is の `SOURCE_URL` を使う。
 
-`readmeUrl` と `widgetUrl` は format 1 に後から追加した任意項目。フォーク版（`GITHUB_REPOSITORY` が本家以外で、`DIST_DIR` が設定されているとき）だけ、`widget` ブランチの README と設定済み widget.is を指す。ウィジェットは ❓ ヘルプの README へのリンクと、新しいバージョンの案内にある widget.is へのリンクに使い、無ければ `<sourceUrl>/blob/HEAD/README.md` と `<sourceUrl>/blob/HEAD/widget/widget.is` を使う。
+`readmeUrl` と `widgetUrl` は format 1 に後から追加した任意項目。`widget` ブランチにそのサーバーのフォルダがあるとき（`DIST_DIR` が設定されていて、本家の1台目のサーバーではないとき）だけ、そのフォルダの README と設定済み widget.is を指す。同じホストの2つ目以降のサーバーも、番号の小さいほうのフォルダを指す。ウィジェットは ❓ ヘルプの README へのリンクと、新しいバージョンの案内にある widget.is へのリンクに使い、無ければ `<sourceUrl>/blob/HEAD/README.md` と `<sourceUrl>/blob/HEAD/widget/widget.is` を使う。
 
 `widgetVersion` は format 1 に後から追加した任意項目。更新スクリプトがリポジトリの `widget/widget.is` から `WIDGET_VERSION` を読んで載せる。ウィジェットは自分のバージョンがこれより古いと、更新を案内する。
 

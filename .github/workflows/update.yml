@@ -18,7 +18,7 @@ on:
         default: false
 
 permissions:
-  contents: write # フォーク版で、配布用ファイルを widget ブランチに置くのに使う
+  contents: write # 配布用ファイルを widget ブランチに置くのに使う
   actions: write # 次回の予約と、60日停止対策の再有効化に使う
 
 env:
@@ -52,12 +52,7 @@ jobs:
       cancel-in-progress: false
     if: ${{ !cancelled() && needs.wait.result != 'failure' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      MISSKEY_URL: ${{ secrets.MISSKEY_URL }}
-      MISSKEY_TOKEN: ${{ secrets.MISSKEY_TOKEN }}
-      PAGE_NAME: ${{ vars.PAGE_NAME }}
-      REPORT_TO: ${{ vars.REPORT_TO }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -65,14 +60,30 @@ jobs:
           node-version: 24
 
       - run: npm test
+
+      # 更新に失敗したサーバーの配布用ファイルは前回のものを残すため、前回の widget ブランチの中身を下地にする
+      - name: 前回の配布用ファイルを取り出す
+        env:
+          DIST_DIR: ${{ runner.temp }}/widget-dist
+        run: |
+          mkdir -p "$DIST_DIR"
+          if git fetch -q --depth=1 origin widget 2>/dev/null; then
+            git archive FETCH_HEAD | tar -x -C "$DIST_DIR"
+          fi
+
+      # Secrets と Variables はまとめて渡す（MISSKEY_URL_2 などの番号付きの設定を、上限なしで読むため）。
+      # 渡すのはこのステップだけ
       - run: npm run update
         env:
           DIST_DIR: ${{ runner.temp }}/widget-dist
+          SECRETS_JSON: ${{ toJSON(secrets) }}
+          VARS_JSON: ${{ toJSON(vars) }}
 
-      # フォーク版だけ：そのサーバー用に設定済みの widget.is と README（npm run update が DIST_DIR に作る）を
-      # widget ブランチに置く。main とは別の、履歴を持たない1コミットだけのブランチ。内容が変わったときだけ上書きする
+      # サーバーごとに設定済みの widget.is と README（npm run update が DIST_DIR に作る）を widget ブランチに置く。
+      # main とは別の、履歴を持たない1コミットだけのブランチ。内容が変わったときだけ上書きする。
+      # 一部のサーバーの更新に失敗しても、ほかのサーバーの分は置く。配布するサーバーが無くなったらブランチを消す
       - name: widget ブランチを更新
-        if: ${{ github.repository != 'chisamikan/misskey-low-pressure-widget' }}
+        if: ${{ !cancelled() }}
         env:
           DIST_DIR: ${{ runner.temp }}/widget-dist
           GIT_INDEX_FILE: ${{ runner.temp }}/widget-dist-index
@@ -81,18 +92,25 @@ jobs:
           GIT_COMMITTER_NAME: github-actions[bot]
           GIT_COMMITTER_EMAIL: 41898233+github-actions[bot]@users.noreply.github.com
         run: |
-          if [ ! -f "$DIST_DIR/widget/widget.is" ]; then
-            echo "配布用ファイルが無いためスキップします"
-            exit 0
-          fi
           g() { git --git-dir="$GITHUB_WORKSPACE/.git" --work-tree="$DIST_DIR" "$@"; }
-          cd "$DIST_DIR"
-          g add -A
-          tree=$(g write-tree)
           old=""
           if g fetch -q --depth=1 origin widget 2>/dev/null; then
             old=$(g rev-parse -q --verify 'FETCH_HEAD^{tree}' || true)
           fi
+          if [ ! -d "$DIST_DIR" ]; then
+            echo "配布用ファイルが無いためスキップします"
+            exit 0
+          fi
+          if [ ! -f "$DIST_DIR/README.md" ]; then
+            if [ -n "$old" ]; then
+              g push -q origin :refs/heads/widget
+              echo "配布するサーバーが無くなったため、widget ブランチを消しました"
+            fi
+            exit 0
+          fi
+          cd "$DIST_DIR"
+          g add -A
+          tree=$(g write-tree)
           if [ "$tree" = "$old" ]; then
             echo "widget ブランチは最新です"
             exit 0

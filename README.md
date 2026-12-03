@@ -25,7 +25,7 @@ Misskey の **AiScript App ウィジェット**です。
 
 ## 使い方
 <!-- fork:setup -->
-<!-- この印から /fork:setup までは、フォーク版では widget ブランチの README でそのサーバー用の説明に差し替わる（src/dist.ts） -->
+<!-- この印から /fork:setup までは、widget ブランチの各サーバー用の README でそのサーバー用の説明に差し替わる（src/dist.ts） -->
 ### セットアップ
 **misskey.io のアカウントなら、コピーして貼り付けるだけで使えます。**  
 
@@ -37,9 +37,10 @@ Misskey の **AiScript App ウィジェット**です。
 これで完了です。情報はおよそ1時間ごとに新しくなります。
 
 ### misskey.io 以外のサーバーで使いたい方へ
-misskey.io 以外のサーバーで使うには、そのサーバー用のデータを更新する仕組みが必要です。  
-そのサーバー用のウィジェットを用意している人（運用者）がいれば、その人から案内された URL のものを使ってください。  
-自分で用意する場合の手順は [docs/self-hosting.md](docs/self-hosting.md) にまとめています。
+上の [widget/widget.is](widget/widget.is) は misskey.io 専用です。ほかのサーバーで使うには、そのサーバー用のデータを更新する仕組みと、そのサーバー用に設定したウィジェットが必要です。
+
+- **作者が用意しているサーバー**：[サーバーの一覧](https://github.com/chisamikan/misskey-low-pressure-widget/tree/widget)から自分のサーバーを選び、そのページの「セットアップ」のとおりに追加してください
+- **一覧にないサーバー**：そのサーバー用のウィジェットを用意している人（運用者）がいれば、その人から案内された URL のものを使ってください。自分で用意する場合の手順は [docs/self-hosting.md](docs/self-hosting.md) にまとめています
 <!-- /fork:setup -->
 
 ### 表示の見かた
