@@ -20,7 +20,7 @@ on:
 permissions:
   contents: write # 配布用ファイルを widget ブランチに置くのに使う
   actions: write # 次回の予約と、60日停止対策の再有効化に使う
-  issues: write # 更新が止まっているサーバーを Issue で知らせるのに使う（Issues がオフなら何もしない）
+  issues: write # 更新が止まっているサーバーと、使っている API の変化を Issue で知らせるのに使う（Issues がオフなら何もしない）
 
 env:
   WAIT_MINUTES: 55
@@ -119,7 +119,7 @@ jobs:
           REPORT_TO_10: ${{ vars.REPORT_TO_10 }}
           PAGE_NAME_10: ${{ vars.PAGE_NAME_10 }}
 
-      # サーバーごとに設定済みの widget.is と README、更新が止まっているサーバーの記録（status.json）
+      # サーバーごとに設定済みの widget.is と README、更新が止まっているサーバーと API の見張りの記録（status.json）
       # （npm run update が DIST_DIR に作る）を widget ブランチに置く。
       # main とは別の、履歴を持たない1コミットだけのブランチ。内容が変わったときだけ上書きする。
       # 一部のサーバーの更新に失敗しても、ほかのサーバーの分は置く。置くものが無くなったらブランチを消す

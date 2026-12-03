@@ -28,15 +28,22 @@ test('nextFailures: 同じ設定名でもホストが変わったら、別のサ
 });
 
 test('parseStatus / serializeStatus: 往復でき、記録が無ければファイルを置かない', () => {
-	const status: Status = { failures: [fail('MISSKEY_URL_2', 'b.example', T0, true)], issue: { number: 3, listed: ['MISSKEY_URL_2 b.example'] } };
+	const status: Status = {
+		failures: [fail('MISSKEY_URL_2', 'b.example', T0, true)],
+		issue: { number: 3, listed: ['MISSKEY_URL_2 b.example'] },
+		compat: [{ name: 'MISSKEY_URL', host: 'a.example', version: 'misskey 2026.7.0', apis: { 'pages/show': 'あり' }, failedSince: null, error: '', notified: false }],
+	};
 	assert.deepEqual(parseStatus(serializeStatus(status)), status);
-	assert.equal(serializeStatus({ failures: [], issue: null }), null);
-	assert.deepEqual(parseStatus(null), { failures: [], issue: null });
-	assert.deepEqual(parseStatus('壊れた JSON'), { failures: [], issue: null });
+	const empty = { failures: [], issue: null, compat: [] };
+	assert.equal(serializeStatus(empty), null);
+	assert.deepEqual(parseStatus(null), empty);
+	assert.deepEqual(parseStatus('壊れた JSON'), empty);
+	// compat の無い、前の形の status.json も読める
+	assert.deepEqual(parseStatus('{"failures":[],"issue":null}'), empty);
 });
 
 test('planIssue: 24時間たつまでは何もしない。たったら停止中のサーバーを並べた Issue を立てる', () => {
-	const status: Status = { failures: [fail('MISSKEY_URL_2', 'b.example', T0), fail('MISSKEY_URL_3', 'c.example', T0 + 10 * HOUR)], issue: null };
+	const status: Status = { failures: [fail('MISSKEY_URL_2', 'b.example', T0), fail('MISSKEY_URL_3', 'c.example', T0 + 10 * HOUR)], issue: null, compat: [] };
 	assert.deepEqual(planIssue(status, T0 + 23 * HOUR, null), { action: null, listed: [] });
 
 	const { action, listed } = planIssue(status, T0 + 24 * HOUR, 'https://github.com/me/repo/actions/workflows/update.yml');

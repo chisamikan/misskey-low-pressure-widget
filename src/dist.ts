@@ -4,7 +4,7 @@
 //   README.md                       … サーバーの一覧
 //   <ホスト名>/README.md             … そのサーバー用の README
 //   <ホスト名>/widget/widget.is      … そのサーバー用に設定済みのウィジェット
-//   status.json                     … 更新が止まっているサーバーの記録（src/status.ts。止まっているサーバーが無ければ置かない）
+//   status.json                     … 更新が止まっているサーバーと、API の見張り（src/compat.ts）の記録（src/status.ts。記録が無ければ置かない）
 // main は書き換えないので、フォーク元の更新の取り込みとはぶつからない。
 
 /** 本家のリポジトリ。本家の1台目（misskey.io）は main の widget.is と README で配るので、配布用ファイルを作らない */

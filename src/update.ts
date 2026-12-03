@@ -12,6 +12,8 @@
 // 失敗が続いているサーバーは widget ブランチの status.json に記録し、24時間続いたら
 // widget ブランチの README に「停止中」と表示して、Issue で運用者に知らせる（src/status.ts）。
 // 連鎖で起動した実行は失敗メールが届かないことがあるため。
+//
+// あわせて、各サーバーでウィジェットが使っている API の仕様が変わっていないかを見張り、変わったら Issue で知らせる（src/compat.ts）。
 import { readPageText, upsertPage } from './misskey.ts';
 import { fetchPressures } from './openmeteo.ts';
 import { buildPayload, readWidgetVersion, type Series } from './payload.ts';
@@ -19,6 +21,7 @@ import { customizeWidget, distOwners, distUrls, indexReadme, serverReadme, setSt
 import { readServers, type Server } from './servers.ts';
 import { failureKey, formatTime, isStopped, nextFailures, parseStatus, planIssue, serializeStatus, STATUS_FILE, type Status } from './status.ts';
 import { commentIssue, createIssue, GitHubError, issueIsOpen, updateIssue, type Repo } from './github.ts';
+import { checkCompat, fetchSpec, fetchVersion, type CompatIssue } from './compat.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -92,6 +95,14 @@ if (distDir) {
 			now,
 		);
 		await notifyByIssue(status, now);
+		// 見張りに失敗しても、データの更新は失敗にしない（checkCompat は例外を投げない）
+		status.compat = await checkCompat(servers, status.compat, now, {
+			fetchVersion,
+			fetchSpec,
+			notify: notifyCompat,
+			log: m => console.log(m),
+			warn: m => console.warn(`::warning::${m}`),
+		});
 		writeDist(distDir, status, now);
 	} catch (e) {
 		failures.push(`配布用ファイル: ${e instanceof Error ? e.message : e}`);
@@ -127,11 +138,15 @@ function readStatus(dir: string): Status {
 	return parseStatus(existsSync(path) ? readFileSync(path, 'utf8') : null);
 }
 
+function issueRepo(): Repo | null {
+	const { GH_TOKEN: token, GITHUB_API_URL: api = 'https://api.github.com' } = process.env;
+	return token && ghRepo ? { api, repo: ghRepo, token } : null;
+}
+
 /** 停止中のサーバーを Issue で知らせる。失敗しても更新は失敗にせず、警告だけ出す（次の実行でやり直す） */
 async function notifyByIssue(status: Status, now: number) {
-	const { GH_TOKEN: token, GITHUB_API_URL: api = 'https://api.github.com' } = process.env;
-	if (!token || !ghRepo) return;
-	const repo: Repo = { api, repo: ghRepo, token };
+	const repo = issueRepo();
+	if (!repo) return;
 	try {
 		// 手で閉じられていたら、閉じた Issue に並んでいたサーバーについては知らせ直さない
 		if (status.issue && !(await issueIsOpen(repo, status.issue.number))) status.issue = null;
@@ -159,6 +174,30 @@ async function notifyByIssue(status: Status, now: number) {
 		} else {
 			console.warn(`::warning::更新が止まっていることを Issue で知らせられませんでした: ${e}`);
 		}
+	}
+}
+
+/**
+ * API の見張りの結果を Issue で知らせる。知らせられたか、Issues がオフなどで知らせようがなければ true。
+ * 一時的に失敗したら false（記録を進めず、次の実行でやり直す）
+ */
+async function notifyCompat(issue: CompatIssue): Promise<boolean> {
+	const repo = issueRepo();
+	if (!repo) {
+		console.warn(`::warning::${issue.title}（GH_TOKEN が無いため Issue で知らせられません）`);
+		return true;
+	}
+	try {
+		const number = await createIssue(repo, issue.title, issue.body);
+		console.log(`Issue #${number} を作りました: ${issue.title}`);
+		return true;
+	} catch (e) {
+		if (e instanceof GitHubError && e.issuesDisabled) {
+			console.warn(`::warning::${issue.title}（このリポジトリは Issues がオフのため Issue で知らせられません。Settings → General → Features → Issues でオンにできます）`);
+			return true;
+		}
+		console.warn(`::warning::${issue.title}（Issue を作れませんでした。次の実行でやり直します）: ${e}`);
+		return false;
 	}
 }
 

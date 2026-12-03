@@ -2,6 +2,7 @@
 // 記録は widget ブランチの一番上の status.json に置く（前回の中身は DIST_DIR に入っている）。
 // 記録するのは「失敗し始めた日時」で、失敗し始めたときと直ったときにしか変わらないので、毎時のコミットは増えない。
 // 失敗が STOPPED_HOURS 続いたら「停止中」として、widget ブランチの README に表示し、Issue を1件だけ立てる。
+// ウィジェットが使っている API の見張り（src/compat.ts）の記録も、同じ status.json の compat に置く。
 
 export const STATUS_FILE = 'status.json';
 /** 失敗がこの時間続いたら「停止中」として表示し、Issue で知らせる */
@@ -23,10 +24,28 @@ export type Failure = {
 	notified: boolean;
 };
 
+/** ウィジェットが使っている API の見張りの、サーバーごとの記録（src/compat.ts）。バージョンアップのときと、確かめられなくなったとき・直ったときにしか変わらない */
+export type CompatRecord = {
+	/** 設定の名前（例: MISSKEY_URL_2） */
+	name: string;
+	host: string | null;
+	/** 最後に API の仕様を確かめたときのソフト名とバージョン（例: misskey 2026.7.0-io.3j） */
+	version: string | null;
+	/** そのときの、使っている部分の仕様（項目 → 値）。まだ確かめていなければ null */
+	apis: Record<string, string> | null;
+	/** 仕様を確かめられなくなった日時（epoch ms）。確かめられていれば null */
+	failedSince: number | null;
+	/** 確かめられなくなったときのエラー */
+	error: string;
+	/** 確かめられないことを Issue で知らせたか */
+	notified: boolean;
+};
+
 export type Status = {
 	failures: Failure[];
 	/** 開いている通知用の Issue と、その本文に並べているサーバー */
 	issue: { number: number; listed: string[] } | null;
+	compat: CompatRecord[];
 };
 
 export type Result = { name: string; host: string | null; error: string | null };
@@ -40,7 +59,7 @@ export const formatTime = (ms: number) => timeLabel.format(ms);
 
 /** status.json を読む。無い・壊れているときは空 */
 export function parseStatus(text: string | null): Status {
-	const empty: Status = { failures: [], issue: null };
+	const empty: Status = { failures: [], issue: null, compat: [] };
 	if (!text) return empty;
 	try {
 		const raw = JSON.parse(text);
@@ -56,7 +75,20 @@ export function parseStatus(text: string | null): Status {
 		const issue = typeof raw?.issue?.number === 'number' && Array.isArray(raw.issue.listed)
 			? { number: raw.issue.number, listed: raw.issue.listed.map(String) }
 			: null;
-		return { failures, issue };
+		const compat: CompatRecord[] = Array.isArray(raw?.compat)
+			? raw.compat.filter((c: any) => typeof c?.name === 'string').map((c: any) => ({
+					name: c.name,
+					host: typeof c.host === 'string' ? c.host : null,
+					version: typeof c.version === 'string' ? c.version : null,
+					apis: c.apis && typeof c.apis === 'object' && !Array.isArray(c.apis)
+						? Object.fromEntries(Object.entries(c.apis).filter(([, v]) => typeof v === 'string')) as Record<string, string>
+						: null,
+					failedSince: typeof c.failedSince === 'number' ? c.failedSince : null,
+					error: String(c.error ?? ''),
+					notified: c.notified === true,
+				}))
+			: [];
+		return { failures, issue, compat };
 	} catch {
 		return empty;
 	}
@@ -64,7 +96,7 @@ export function parseStatus(text: string | null): Status {
 
 /** status.json の中身。記録することが無ければ null（ファイルを置かない） */
 export function serializeStatus(status: Status): string | null {
-	if (status.failures.length === 0 && !status.issue) return null;
+	if (status.failures.length === 0 && !status.issue && status.compat.length === 0) return null;
 	return `${JSON.stringify(status, null, '\t')}\n`;
 }
 
@@ -95,7 +127,7 @@ export type IssueAction =
  * - 全部直った → コメントして閉じる
  * listed は、実行後に Issue の本文に並んでいるサーバー
  */
-export function planIssue(status: Status, now: number, runsUrl: string | null): { action: IssueAction | null; listed: string[] } {
+export function planIssue(status: Pick<Status, 'failures' | 'issue'>, now: number, runsUrl: string | null): { action: IssueAction | null; listed: string[] } {
 	const stopped = status.failures.filter(f => isStopped(f, now));
 	const listed = stopped.map(failureKey);
 	const { issue } = status;
