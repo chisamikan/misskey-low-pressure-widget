@@ -32,7 +32,7 @@ test('buildPayload: t0 から96時間を切り出し、日付ラベルを作る'
 	const times = Array.from({ length: 120 }, (_, i) => start + i * 3_600_000);
 	const pressures = times.map((_, i) => (i === 24 ? 1010 : 1013)); // 当日0時だけ急降下
 	const weatherCodes = times.map((_, i) => (i === 24 ? 61 : 0)); // 当日0時だけ雨
-	const p = buildPayload([{ code: '13', times, pressures, weatherCodes }], now, '@me@example.com', null);
+	const p = buildPayload([{ code: '13', times, pressures, weatherCodes }], now, '@me@example.com', null, null);
 
 	assert.equal(p.t0, Date.parse('2026-11-30T15:00:00Z'));
 	assert.deepEqual(p.days, ['12/1(火)', '12/2(水)', '12/3(木)', '12/4(金)']);
@@ -56,7 +56,15 @@ test('buildPayload: widgetVersion を載せる', () => {
 	const start = Date.parse('2026-11-29T15:00:00Z');
 	const times = Array.from({ length: 120 }, (_, i) => start + i * 3_600_000);
 	const s = [{ code: '13', times, pressures: times.map(() => 1013), weatherCodes: times.map(() => 0) }];
-	assert.equal(buildPayload(s, now, null, '1.8.0').widgetVersion, '1.8.0');
+	assert.equal(buildPayload(s, now, null, '1.8.0', null).widgetVersion, '1.8.0');
+});
+
+test('buildPayload: sourceUrl を載せる', () => {
+	const now = Date.parse('2026-12-01T09:05:00Z');
+	const start = Date.parse('2026-11-29T15:00:00Z');
+	const times = Array.from({ length: 120 }, (_, i) => start + i * 3_600_000);
+	const s = [{ code: '13', times, pressures: times.map(() => 1013), weatherCodes: times.map(() => 0) }];
+	assert.equal(buildPayload(s, now, null, null, 'https://github.com/you/fork').sourceUrl, 'https://github.com/you/fork');
 });
 
 test('weatherChar: WMO コードのカテゴリ分け', () => {

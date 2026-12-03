@@ -36,7 +36,7 @@ export async function readPageText(cfg: Config, name: string): Promise<string | 
 export async function upsertPage(cfg: Config, name: string, text: string): Promise<string> {
 	const { username, page } = await showPage(cfg, name);
 	const fields = {
-		title: '低気圧予報ウィジェット用データ',
+		title: '気圧変動つらあじウィジェット用データ',
 		summary: 'AiScript ウィジェットが読み込むデータです。気象データ: Open-Meteo.com (CC BY 4.0)',
 		content: [{ id: 'data', type: 'text', text }],
 	};

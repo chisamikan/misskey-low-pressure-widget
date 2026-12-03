@@ -16,6 +16,9 @@ if (!url || !token) throw new Error('環境変数 MISSKEY_URL と MISSKEY_TOKEN 
 const cfg = { url, token };
 const pageName = process.env.PAGE_NAME || 'low-pressure-data';
 const reportTo = process.env.REPORT_TO || null;
+// GitHub Actions が実行中のリポジトリを教えてくれるので、フォーク版なら自動でフォーク先の URL になる
+const { GITHUB_SERVER_URL: ghServer, GITHUB_REPOSITORY: ghRepo } = process.env;
+const sourceUrl = ghServer && ghRepo ? `${ghServer}/${ghRepo}` : null;
 
 let series;
 try {
@@ -38,7 +41,7 @@ try {
 	console.warn(`::warning::widget/widget.is を読めませんでした（更新案内は出ません）: ${e}`);
 }
 
-const payload = buildPayload(series, Date.now(), reportTo, widgetVersion);
+const payload = buildPayload(series, Date.now(), reportTo, widgetVersion, sourceUrl);
 const pageUrl = await upsertPage(cfg, pageName, JSON.stringify(payload));
 console.log(`更新しました: ${pageUrl}（${payload.generatedLabel} 生成）`);
 

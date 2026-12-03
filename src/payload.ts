@@ -28,6 +28,8 @@ export type Payload = {
 	weather: Record<string, string>;
 	/** format 1 に後から追加した任意項目。リポジトリの widget/widget.is の WIDGET_VERSION（ウィジェットの更新案内に使う） */
 	widgetVersion: string | null;
+	/** format 1 に後から追加した任意項目。データを更新しているリポジトリの URL（フォーク版ならフォーク先。ウィジェットの情報に表示する） */
+	sourceUrl: string | null;
 };
 
 /** 指定時刻を含む JST の日の 0:00 (epoch ms) */
@@ -40,7 +42,7 @@ export function readWidgetVersion(source: string): string | null {
 	return source.match(/^let WIDGET_VERSION = "(\d+(?:\.\d+)*)"/m)?.[1] ?? null;
 }
 
-export function buildPayload(series: readonly Series[], now: number, reportTo: string | null, widgetVersion: string | null): Payload {
+export function buildPayload(series: readonly Series[], now: number, reportTo: string | null, widgetVersion: string | null, sourceUrl: string | null): Payload {
 	const t0 = jstMidnight(now);
 	const points: Record<string, string> = {};
 	const weather: Record<string, string> = {};
@@ -65,5 +67,6 @@ export function buildPayload(series: readonly Series[], now: number, reportTo: s
 		points,
 		weather,
 		widgetVersion,
+		sourceUrl,
 	};
 }
