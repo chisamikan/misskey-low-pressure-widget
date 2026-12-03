@@ -12,7 +12,7 @@ let PAGE_NAME = "low-pressure-data"
 let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 // =====================================================================
 
-let WIDGET_VERSION = "1.9.0"
+let WIDGET_VERSION = "1.10.0"
 let README_URL = "https://github.com/chisamikan/misskey-low-pressure-widget/blob/main/README.md"
 let WIDGET_URL = "https://github.com/chisamikan/misskey-low-pressure-widget/blob/main/widget/widget.is"
 let FORMAT_VERSION = 1
@@ -39,6 +39,7 @@ var errKind = null     // null / "fetch" / "format"
 var errDetail = ""
 var pref = Mk:load("pref")
 var showName = Mk:load("showName") == true
+var fallingOnly = Mk:load("fallingOnly") == true // 気圧の上昇（↑）を安定として扱う
 var settingsOpen = pref == null
 var reportOpen = false
 var helpOpen = false
@@ -53,9 +54,10 @@ var reportText = ""
 	found
 }
 
-// 状態コード → レベル (0 安定 / 1 注意 / 2 警戒 / -1 データなし)
+// 状態コード → レベル (0 安定 / 1 注意 / 2 警戒 / -1 データなし)。fallingOnly なら上昇は安定
 @level(c) {
-	if c == "1" || c == "2" { 1 }
+	if fallingOnly && (c == "1" || c == "3") { 0 }
+	elif c == "1" || c == "2" { 1 }
 	elif c == "3" || c == "4" { 2 }
 	elif c == "0" { 0 }
 	else { -1 }
@@ -275,7 +277,7 @@ var reportText = ""
 	let wSeries = if Core:type(data.weather) == "obj" { data.weather[pref] } else { null }
 	let wIcon = if Core:type(wSeries) == "str" { weatherIcon(wSeries.slice(from, from + 1)) } else { "" }
 	let wPart = if wIcon != "" { `{wIcon}　` } else { "" }
-	parts.push(Ui:C:mfm({ text: `{data.generatedLabel}現在：{wPart}{levelIcon(level(cur))} **{levelText(level(cur))}**{dir(cur)}` }))
+	parts.push(Ui:C:mfm({ text: `{data.generatedLabel}現在：{wPart}{levelIcon(level(cur))} **{levelText(level(cur))}**{if level(cur) > 0 dir(cur) else ""}` }))
 
 	let segs = segmentLines(series, from, to)
 	parts.push(Ui:C:mfm({ text: [
@@ -355,6 +357,16 @@ var reportText = ""
 				render()
 			},
 		}),
+		Ui:C:switch({
+			label: "気圧の下降だけ表示する",
+			caption: "オンにすると、気圧が上がる時間帯（↑）は安定（🟩）として表示します",
+			default: fallingOnly,
+			onChange: @(v) {
+				fallingOnly = v
+				Mk:save("fallingOnly", v)
+				render()
+			},
+		}),
 		Ui:C:button({ text: "閉じる", disabled: pref == null, onClick: @() { settingsOpen = false; render() } }),
 	] })]
 }
@@ -367,10 +379,10 @@ var reportText = ""
 			`<small>v{WIDGET_VERSION}</small>`,
 			"直近72時間で気圧が大きく変化する時間帯を表示します。",
 			"🟩 安定　🟨 注意（3時間で±2hPa以上）　🟥 警戒（±4hPa以上）",
-			"↑ は上昇、↓ は下降です。",
+			`↑ は上昇、↓ は下降です。{if fallingOnly "（いまは下降だけ表示しています）" else ""}`,
 			"「○○現在：」の横に現在の天気を表示します。○○はデータの更新時刻です。",
 			"",
-			"⚙ 設定：地点の選択、地域名の表示切り替え",
+			"⚙ 設定：地点の選択、地域名の表示切り替え、下降だけ表示の切り替え",
 			"🔄 更新：データを再読み込み",
 			"ℹ️ ヘルプ：この画面",
 			"",
