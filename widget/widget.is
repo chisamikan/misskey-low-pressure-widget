@@ -67,6 +67,13 @@ var reportText = ""
 	elif c == "2" || c == "4" { "↓" }
 	else { "" }
 }
+// レベルと向き → 表示する矢印（注意 ↗️↘️ / 警戒 ⬆️⬇️）
+@arrow(lv, d) {
+	if lv <= 0 { "" }
+	elif d == "↑" { if lv == 2 { "⬆️" } else { "↗️" } }
+	elif d == "↓" { if lv == 2 { "⬇️" } else { "↘️" } }
+	else { "" }
+}
 @levelIcon(lv) {
 	if lv == 2 { "🟥" } elif lv == 1 { "🟨" } elif lv == 0 { "🟩" } else { "⬜" }
 }
@@ -215,7 +222,7 @@ var reportText = ""
 	var segLv = 0
 	@flush(endIdx) {
 		if segStart >= 0 {
-			lines.push(`{levelIcon(segLv)}{segDir} {timeLabel(segStart)}〜{endLabel(segStart, endIdx)}`)
+			lines.push(`{levelIcon(segLv)}{arrow(segLv, segDir)}{timeLabel(segStart)}〜{endLabel(segStart, endIdx)}`)
 		}
 		segStart = -1
 	}
@@ -276,7 +283,7 @@ var reportText = ""
 	let wSeries = if Core:type(data.weather) == "obj" { data.weather[pref] } else { null }
 	let wIcon = if Core:type(wSeries) == "str" { weatherIcon(wSeries.slice(from, from + 1)) } else { "" }
 	let wPart = if wIcon != "" { `{wIcon}　` } else { "" }
-	parts.push(Ui:C:mfm({ text: `{data.generatedLabel}現在：{wPart}{levelIcon(level(cur))} **{levelText(level(cur))}**{if level(cur) > 0 dir(cur) else ""}` }))
+	parts.push(Ui:C:mfm({ text: `{data.generatedLabel}現在：{wPart}{levelIcon(level(cur))} **{levelText(level(cur))}**{arrow(level(cur), dir(cur))}` }))
 
 	let segs = segmentLines(series, from, to)
 	parts.push(Ui:C:mfm({ text: [
@@ -358,7 +365,7 @@ var reportText = ""
 		}),
 		Ui:C:switch({
 			label: "気圧の下降だけ表示する",
-			caption: "オンにすると、気圧が上がる時間帯（↑）は安定（🟩）として表示します",
+			caption: "オンにすると、気圧が上がる時間帯（↗️⬆️）は安定（🟩）として表示します",
 			default: fallingOnly,
 			onChange: @(v) {
 				fallingOnly = v
@@ -383,7 +390,7 @@ var reportText = ""
 		"直近72時間で気圧が大きく変化する時間帯を表示します。",
 		"",
 		"🟩 安定　🟨 注意（3時間で±2hPa以上）　🟥 警戒（±4hPa以上）",
-		`↑ は上昇、↓ は下降です。{if fallingOnly "（いまは下降だけ表示しています）" else ""}`,
+		`↗️ 上昇　↘️ 下降（🟥 のときは ⬆️ ⬇️）です。{if fallingOnly "（いまは下降だけ表示しています）" else ""}`,
 		"「○○現在：」の横に現在の天気を表示します。○○はデータの更新時刻です。",
 		"",
 		"⚙ 設定：地点の選択、地域名の表示切り替え、下降だけ表示の切り替え",
