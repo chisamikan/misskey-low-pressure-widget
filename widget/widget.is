@@ -12,7 +12,7 @@ let PAGE_NAME = "low-pressure-data"
 let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 // =====================================================================
 
-let WIDGET_VERSION = "1.10.0"
+let WIDGET_VERSION = "1.11.0"
 let AUTHOR_ACCOUNT = "@chisamikan@misskey.io" // 作者のアカウント（フォークしても書き換えない）
 let SOURCE_URL = "https://github.com/chisamikan/misskey-low-pressure-widget"
 let FORMAT_VERSION = 1
@@ -40,6 +40,7 @@ var errDetail = ""
 var pref = Mk:load("pref")
 var showName = Mk:load("showName") == true
 var fallingOnly = Mk:load("fallingOnly") == true // 気圧の上昇（↑）を安定として扱う
+var darkMode = Mk:load("darkMode") == true // 表示の対象外のマスを ⬜ でなく ⬛ にする
 var settingsOpen = pref == null
 var reportOpen = false
 var reportText = ""
@@ -75,7 +76,7 @@ var reportText = ""
 	else { "" }
 }
 @levelIcon(lv) {
-	if lv == 2 { "🟥" } elif lv == 1 { "🟨" } elif lv == 0 { "🟩" } else { "⬜" }
+	if lv == 2 { "🟥" } elif lv == 1 { "🟨" } elif lv == 0 { "🟩" } elif darkMode { "⬛" } else { "⬜" }
 }
 // 天気カテゴリ（更新スクリプトの weatherChar）→ 絵文字。不明なら空
 @weatherIcon(w) {
@@ -242,7 +243,7 @@ var reportText = ""
 	lines
 }
 
-// 日ごとに3時間刻み8マスの帯（午前4マス｜午後4マス）。範囲外は ⬜
+// 日ごとに3時間刻み8マスの帯（午前4マス｜午後4マス）。範囲外は ⬜（ダークモードなら ⬛）
 @bandLines(series, from, to) {
 	let lines = []
 	for let d = Math:floor(from / 24), Math:floor((to - 1) / 24) - Math:floor(from / 24) + 1 {
@@ -373,6 +374,16 @@ var reportText = ""
 				render()
 			},
 		}),
+		Ui:C:switch({
+			label: "ダークモード",
+			caption: "Misskey でダークテーマを使っている方向けに、表示の対象外のマスを ⬜ から ⬛ に変えます",
+			default: darkMode,
+			onChange: @(v) {
+				darkMode = v
+				Mk:save("darkMode", v)
+				render()
+			},
+		}),
 		Ui:C:button({ text: "閉じる", disabled: pref == null, onClick: @() { settingsOpen = false; render() } }),
 	] })]
 }
@@ -393,7 +404,7 @@ var reportText = ""
 		`↗️ 上昇　↘️ 下降（🟥 のときは ⬆️ ⬇️）です。{if fallingOnly "（いまは下降だけ表示しています）" else ""}`,
 		"「○○現在：」の横に現在の天気を表示します。○○はデータの更新時刻です。",
 		"",
-		"⚙ 設定：地点の選択、地域名の表示切り替え、下降だけ表示の切り替え",
+		"⚙ 設定：地点の選択、地域名の表示切り替え、下降だけ表示の切り替え、ダークモード",
 		"🔄 更新：データを再読み込み",
 		"❓ ヘルプ：この画面",
 		"ℹ️ 情報：バージョン・作者・ライセンスなど",
