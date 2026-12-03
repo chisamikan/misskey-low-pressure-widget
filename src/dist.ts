@@ -4,6 +4,7 @@
 //   README.md                       … サーバーの一覧
 //   <ホスト名>/README.md             … そのサーバー用の README
 //   <ホスト名>/widget/widget.is      … そのサーバー用に設定済みのウィジェット
+//   status.json                     … 更新が止まっているサーバーの記録（src/status.ts。止まっているサーバーが無ければ置かない）
 // main は書き換えないので、フォーク元の更新の取り込みとはぶつからない。
 
 /** 本家のリポジトリ。本家の1台目（misskey.io）は main の widget.is と README で配るので、配布用ファイルを作らない */
@@ -82,8 +83,25 @@ export function serverReadme(readme: string, s: DistSettings): string {
 	return out;
 }
 
-/** widget ブランチの一番上に置く、サーバーの一覧 */
-export function indexReadme(hosts: readonly string[], isUpstream: boolean): string {
+const STOPPED_RE = /<!-- stopped -->[\s\S]*?<!-- \/stopped -->\n\n/;
+
+/**
+ * そのサーバー用の README の1行目（見出し）の下に、更新が止まっていることを書く。
+ * since が null なら消す（前回の README を残すときにも、書き直すために使う）
+ */
+export function setStoppedNotice(readme: string, since: string | null): string {
+	const out = readme.replace(STOPPED_RE, '');
+	if (since == null) return out;
+	const notice = `<!-- stopped -->\n> [!WARNING]\n> **このサーバーのデータの更新が、${since} から止まっています。** 直るまで、ウィジェットには古いデータが表示されるか、エラーになります。直り次第、この表示は自動で消えます。\n<!-- /stopped -->\n\n`;
+	const i = out.indexOf('\n');
+	return i < 0 ? `${out}\n\n${notice}` : `${out.slice(0, i + 1)}\n${notice}${out.slice(i + 1).replace(/^\n/, '')}`;
+}
+
+/**
+ * widget ブランチの一番上に置く、サーバーの一覧。
+ * stopped は、更新が止まっているサーバーのホスト → 止まり始めた日時
+ */
+export function indexReadme(hosts: readonly string[], isUpstream: boolean, stopped: ReadonlyMap<string, string> = new Map()): string {
 	const upstreamUrl = `https://github.com/${UPSTREAM_REPO}`;
 	const lines = [
 		'# 気圧変動つらあじウィジェット（サーバー別）',
@@ -92,7 +110,7 @@ export function indexReadme(hosts: readonly string[], isUpstream: boolean): stri
 		'自分のアカウントがあるサーバーを選び、開いたページの「セットアップ」のとおりに追加してください。',
 		'',
 		// ホスト名にポート番号（: を含む）があってもリンクとして読まれるよう ./ を付ける
-		...[...hosts].sort().map(h => `- [${h}](./${h}/)`),
+		...[...hosts].sort().map(h => `- [${h}](./${h}/)${stopped.has(h) ? `（⚠️ ${stopped.get(h)} から更新が止まっています）` : ''}`),
 		'',
 	];
 	if (isUpstream) lines.push(`misskey.io のアカウントの方は、[こちらの README](${upstreamUrl}#readme) のとおりに追加してください。`, '');

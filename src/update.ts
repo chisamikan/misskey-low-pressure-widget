@@ -8,11 +8,17 @@
 //
 // 予報は1回だけ取得して全サーバーに書き込む。一部のサーバーで失敗しても残りは更新を続け、
 // 最後にまとめて失敗にする。
+//
+// 失敗が続いているサーバーは widget ブランチの status.json に記録し、24時間続いたら
+// widget ブランチの README に「停止中」と表示して、Issue で運用者に知らせる（src/status.ts）。
+// 連鎖で起動した実行は失敗メールが届かないことがあるため。
 import { readPageText, upsertPage } from './misskey.ts';
 import { fetchPressures } from './openmeteo.ts';
 import { buildPayload, readWidgetVersion, type Series } from './payload.ts';
-import { customizeWidget, distOwners, distUrls, indexReadme, serverReadme, UPSTREAM_REPO } from './dist.ts';
+import { customizeWidget, distOwners, distUrls, indexReadme, serverReadme, setStoppedNotice, UPSTREAM_REPO } from './dist.ts';
 import { readServers, type Server } from './servers.ts';
+import { failureKey, formatTime, isStopped, nextFailures, parseStatus, planIssue, serializeStatus, STATUS_FILE, type Status } from './status.ts';
+import { commentIssue, createIssue, GitHubError, issueIsOpen, updateIssue, type Repo } from './github.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -48,6 +54,8 @@ try {
 }
 
 const failures: string[] = [];
+/** 更新に失敗したサーバーの番号 → エラー */
+const serverErrors = new Map<number, string>();
 /** 更新できたサーバーの番号 → データのページを置いているアカウントのユーザー名 */
 const usernames = new Map<number, string>();
 
@@ -65,15 +73,26 @@ for (const s of servers) {
 			console.warn(`::warning::${s.label}: 予報を取得できませんでしたが、既存データがまだ新しいためスキップします${ageText}: ${fetchError}`);
 		}
 	} catch (e) {
-		failures.push(`${s.label}: ${e instanceof Error ? e.message : e}`);
-		console.error(`::error::${s.label}: ${e instanceof Error ? e.message : e}`);
+		const message = e instanceof Error ? e.message : String(e);
+		serverErrors.set(s.index, message);
+		failures.push(`${s.label}: ${message}`);
+		console.error(`::error::${s.label}: ${message}`);
 	}
 }
 
-// 予報を取得できなかったときは、配布用ファイルは前回のまま（DIST_DIR に触らない）
-if (distDir && series) {
+// 予報を取得できなかったときも、失敗の記録と「停止中」の表示のために配布用ファイルを作り直す
+// （更新できなかったサーバーのフォルダは前回のものを残す）
+if (distDir) {
 	try {
-		writeDist(distDir);
+		const now = Date.now();
+		const status = readStatus(distDir);
+		status.failures = nextFailures(
+			status.failures,
+			servers.map(s => ({ name: s.name, host: s.host, error: serverErrors.get(s.index) ?? null })),
+			now,
+		);
+		await notifyByIssue(status, now);
+		writeDist(distDir, status, now);
 	} catch (e) {
 		failures.push(`配布用ファイル: ${e instanceof Error ? e.message : e}`);
 		console.error(`::error::配布用ファイルを作れませんでした: ${e}`);
@@ -103,15 +122,62 @@ async function currentDataAgeHours(s: Server): Promise<number | null> {
 	}
 }
 
-/** DIST_DIR を、配布用ファイルだけが入った状態にする。配布するサーバーが無ければ空にする（ワークフローが widget ブランチを消す） */
-function writeDist(dir: string) {
+function readStatus(dir: string): Status {
+	const path = join(dir, STATUS_FILE);
+	return parseStatus(existsSync(path) ? readFileSync(path, 'utf8') : null);
+}
+
+/** 停止中のサーバーを Issue で知らせる。失敗しても更新は失敗にせず、警告だけ出す（次の実行でやり直す） */
+async function notifyByIssue(status: Status, now: number) {
+	const { GH_TOKEN: token, GITHUB_API_URL: api = 'https://api.github.com' } = process.env;
+	if (!token || !ghRepo) return;
+	const repo: Repo = { api, repo: ghRepo, token };
+	try {
+		// 手で閉じられていたら、閉じた Issue に並んでいたサーバーについては知らせ直さない
+		if (status.issue && !(await issueIsOpen(repo, status.issue.number))) status.issue = null;
+		const { action, listed } = planIssue(status, now, sourceUrl && `${sourceUrl}/actions/workflows/update.yml`);
+		if (!action) return;
+		let number = status.issue?.number ?? 0;
+		if (action.kind === 'create') {
+			number = await createIssue(repo, action.title, action.body);
+		} else if (action.kind === 'comment') {
+			await commentIssue(repo, number, action.comment);
+			await updateIssue(repo, number, { body: action.body });
+		} else if (action.kind === 'update') {
+			await updateIssue(repo, number, { body: action.body });
+		} else {
+			await commentIssue(repo, number, action.comment);
+			await updateIssue(repo, number, { state: 'closed' });
+		}
+		status.issue = action.kind === 'close' ? null : { number, listed };
+		for (const f of status.failures) if (listed.includes(failureKey(f))) f.notified = true;
+		const done = { create: '作りました', comment: '更新しました（コメントで通知）', update: '更新しました', close: '閉じました' }[action.kind];
+		console.log(`Issue #${number} を${done}`);
+	} catch (e) {
+		if (e instanceof GitHubError && e.issuesDisabled) {
+			console.warn('::warning::更新が止まっているサーバーがありますが、このリポジトリは Issues がオフのため Issue で知らせられません（Settings → General → Features → Issues でオンにできます）');
+		} else {
+			console.warn(`::warning::更新が止まっていることを Issue で知らせられませんでした: ${e}`);
+		}
+	}
+}
+
+/**
+ * DIST_DIR を、配布用ファイルと status.json だけが入った状態にする。
+ * どちらも無ければ空にする（ワークフローが widget ブランチを消す）
+ */
+function writeDist(dir: string, status: Status, now: number) {
 	const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 	const license = readFileSync(new URL('../LICENSE', import.meta.url), 'utf8');
 	const files: [string, string][] = [];
 	const keep = new Set<string>();
 	const listed: string[] = [];
+	/** 更新が止まっているサーバーのホスト → 止まり始めた日時 */
+	const stopped = new Map<string, string>();
 	for (const [host, index] of owners) {
 		const s = servers.find(x => x.index === index)!;
+		const failure = status.failures.find(f => f.name === s.name && f.host === host);
+		if (failure && isStopped(failure, now)) stopped.set(host, formatTime(failure.since));
 		const username = usernames.get(index);
 		if (username != null) {
 			if (widgetSource == null) throw new Error('widget/widget.is を読めないため、配布用ファイルを作れません');
@@ -123,13 +189,20 @@ function writeDist(dir: string) {
 			);
 			listed.push(host);
 		} else if (existsSync(join(dir, host, 'widget', 'widget.is'))) {
-			// 更新に失敗したサーバーは、前回作ったものを残す（利用者に案内した URL が消えないように）
-			console.warn(`::warning::${s.label}: 更新に失敗したため、配布用ファイルは前回のものを残します`);
+			// 更新できなかったサーバーは、前回作ったものを残す（利用者に案内した URL が消えないように）。
+			// README の「停止中」の表示だけ書き直す
+			if (failure) console.warn(`::warning::${s.label}: 更新に失敗したため、配布用ファイルは前回のものを残します`);
 			keep.add(host);
 			listed.push(host);
+			const readmePath = join(dir, host, 'README.md');
+			if (existsSync(readmePath)) {
+				files.push([`${host}/README.md`, setStoppedNotice(readFileSync(readmePath, 'utf8'), stopped.get(host) ?? null)]);
+			}
 		}
 	}
-	if (listed.length > 0) files.push(['README.md', indexReadme(listed, isUpstream)], ['LICENSE', license]);
+	if (listed.length > 0) files.push(['README.md', indexReadme(listed, isUpstream, stopped)], ['LICENSE', license]);
+	const statusText = serializeStatus(status);
+	if (statusText != null) files.push([STATUS_FILE, statusText]);
 
 	mkdirSync(dir, { recursive: true });
 	for (const entry of readdirSync(dir)) {
@@ -140,5 +213,6 @@ function writeDist(dir: string) {
 		writeFileSync(join(dir, path), content);
 	}
 	console.log(listed.length > 0 ? `配布用ファイルを作りました（${listed.join(', ')}）: ${dir}` : '配布するサーバーはありません');
+	if (stopped.size > 0) console.warn(`::warning::更新が止まっているサーバー: ${[...stopped].map(([h, t]) => `${h}（${t} から）`).join(', ')}`);
 }
 

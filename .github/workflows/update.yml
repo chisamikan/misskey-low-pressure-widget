@@ -20,6 +20,7 @@ on:
 permissions:
   contents: write # 配布用ファイルを widget ブランチに置くのに使う
   actions: write # 次回の予約と、60日停止対策の再有効化に使う
+  issues: write # 更新が止まっているサーバーを Issue で知らせるのに使う（Issues がオフなら何もしない）
 
 env:
   WAIT_MINUTES: 55
@@ -72,10 +73,11 @@ jobs:
           fi
 
       # 設定は1つずつ名前を指定して、このステップにだけ渡す（toJSON(secrets) で全部まとめて渡すと、
-      # GitHub に悪意のあるワークフローと判定されて実行が止まる）。サーバーは1台目と _2〜_5 の計5台まで
+      # GitHub に悪意のあるワークフローと判定されて実行が止まる）。サーバーは1台目と _2〜_10 の計10台まで
       - run: npm run update
         env:
           DIST_DIR: ${{ runner.temp }}/widget-dist
+          GH_TOKEN: ${{ github.token }} # Issue での通知用
           MISSKEY_URL: ${{ secrets.MISSKEY_URL }}
           MISSKEY_TOKEN: ${{ secrets.MISSKEY_TOKEN }}
           REPORT_TO: ${{ vars.REPORT_TO }}
@@ -96,10 +98,31 @@ jobs:
           MISSKEY_TOKEN_5: ${{ secrets.MISSKEY_TOKEN_5 }}
           REPORT_TO_5: ${{ vars.REPORT_TO_5 }}
           PAGE_NAME_5: ${{ vars.PAGE_NAME_5 }}
+          MISSKEY_URL_6: ${{ secrets.MISSKEY_URL_6 }}
+          MISSKEY_TOKEN_6: ${{ secrets.MISSKEY_TOKEN_6 }}
+          REPORT_TO_6: ${{ vars.REPORT_TO_6 }}
+          PAGE_NAME_6: ${{ vars.PAGE_NAME_6 }}
+          MISSKEY_URL_7: ${{ secrets.MISSKEY_URL_7 }}
+          MISSKEY_TOKEN_7: ${{ secrets.MISSKEY_TOKEN_7 }}
+          REPORT_TO_7: ${{ vars.REPORT_TO_7 }}
+          PAGE_NAME_7: ${{ vars.PAGE_NAME_7 }}
+          MISSKEY_URL_8: ${{ secrets.MISSKEY_URL_8 }}
+          MISSKEY_TOKEN_8: ${{ secrets.MISSKEY_TOKEN_8 }}
+          REPORT_TO_8: ${{ vars.REPORT_TO_8 }}
+          PAGE_NAME_8: ${{ vars.PAGE_NAME_8 }}
+          MISSKEY_URL_9: ${{ secrets.MISSKEY_URL_9 }}
+          MISSKEY_TOKEN_9: ${{ secrets.MISSKEY_TOKEN_9 }}
+          REPORT_TO_9: ${{ vars.REPORT_TO_9 }}
+          PAGE_NAME_9: ${{ vars.PAGE_NAME_9 }}
+          MISSKEY_URL_10: ${{ secrets.MISSKEY_URL_10 }}
+          MISSKEY_TOKEN_10: ${{ secrets.MISSKEY_TOKEN_10 }}
+          REPORT_TO_10: ${{ vars.REPORT_TO_10 }}
+          PAGE_NAME_10: ${{ vars.PAGE_NAME_10 }}
 
-      # サーバーごとに設定済みの widget.is と README（npm run update が DIST_DIR に作る）を widget ブランチに置く。
+      # サーバーごとに設定済みの widget.is と README、更新が止まっているサーバーの記録（status.json）
+      # （npm run update が DIST_DIR に作る）を widget ブランチに置く。
       # main とは別の、履歴を持たない1コミットだけのブランチ。内容が変わったときだけ上書きする。
-      # 一部のサーバーの更新に失敗しても、ほかのサーバーの分は置く。配布するサーバーが無くなったらブランチを消す
+      # 一部のサーバーの更新に失敗しても、ほかのサーバーの分は置く。置くものが無くなったらブランチを消す
       - name: widget ブランチを更新
         if: ${{ !cancelled() }}
         env:
@@ -119,10 +142,10 @@ jobs:
             echo "配布用ファイルが無いためスキップします"
             exit 0
           fi
-          if [ ! -f "$DIST_DIR/README.md" ]; then
+          if [ -z "$(ls -A "$DIST_DIR")" ]; then
             if [ -n "$old" ]; then
               g push -q origin :refs/heads/widget
-              echo "配布するサーバーが無くなったため、widget ブランチを消しました"
+              echo "配布するサーバーも、更新が止まっているサーバーも無くなったため、widget ブランチを消しました"
             fi
             exit 0
           fi

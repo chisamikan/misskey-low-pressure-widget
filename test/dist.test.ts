@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { customizeWidget, distOwners, distUrls, indexReadme, serverReadme } from '../src/dist.ts';
+import { customizeWidget, distOwners, distUrls, indexReadme, serverReadme, setStoppedNotice } from '../src/dist.ts';
 import { readWidgetVersion } from '../src/payload.ts';
 
 const settings = { host: 'misskey.example', username: 'op', pageName: 'my-data', reportTo: '@op@misskey.example' };
@@ -42,6 +42,21 @@ test('indexReadme: サーバーのフォルダへのリンクを並べる', () =
 	assert.match(out, /- \[a\.example:3000\]\(\.\/a\.example:3000\/\)\n- \[b\.example\]\(\.\/b\.example\/\)/);
 	assert.doesNotMatch(out, /misskey\.io のアカウントの方/);
 	assert.match(indexReadme(['b.example'], true), /misskey\.io のアカウントの方/);
+});
+
+test('indexReadme: 更新が止まっているサーバーには、止まり始めた日時を添える', () => {
+	const out = indexReadme(['a.example', 'b.example'], false, new Map([['b.example', '12/1 21:11']]));
+	assert.match(out, /- \[a\.example\]\(\.\/a\.example\/\)\n/);
+	assert.match(out, /- \[b\.example\]\(\.\/b\.example\/\)（⚠️ 12\/1 21:11 から更新が止まっています）\n/);
+});
+
+test('setStoppedNotice: 見出しの下に表示し、消すと元に戻る', () => {
+	const base = serverReadme(readme, settings);
+	const stopped = setStoppedNotice(base, '12/1 21:11');
+	assert.match(stopped, /^# 気圧変動つらあじウィジェット\n\n<!-- stopped -->\n> \[!WARNING\]\n> \*\*このサーバーのデータの更新が、12\/1 21:11 から止まっています。/);
+	assert.equal(setStoppedNotice(stopped, '12/1 21:11'), stopped); // 何度書いても1つだけ
+	assert.equal(setStoppedNotice(stopped, null), base);
+	assert.equal(setStoppedNotice(base, null), base);
 });
 
 test('customizeWidget: 実際の widget.is の設定3行だけを書き換える', () => {
