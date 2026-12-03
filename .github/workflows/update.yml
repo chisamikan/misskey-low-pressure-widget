@@ -71,13 +71,31 @@ jobs:
             git archive FETCH_HEAD | tar -x -C "$DIST_DIR"
           fi
 
-      # Secrets と Variables はまとめて渡す（MISSKEY_URL_2 などの番号付きの設定を、上限なしで読むため）。
-      # 渡すのはこのステップだけ
+      # 設定は1つずつ名前を指定して、このステップにだけ渡す（toJSON(secrets) で全部まとめて渡すと、
+      # GitHub に悪意のあるワークフローと判定されて実行が止まる）。サーバーは1台目と _2〜_5 の計5台まで
       - run: npm run update
         env:
           DIST_DIR: ${{ runner.temp }}/widget-dist
-          SECRETS_JSON: ${{ toJSON(secrets) }}
-          VARS_JSON: ${{ toJSON(vars) }}
+          MISSKEY_URL: ${{ secrets.MISSKEY_URL }}
+          MISSKEY_TOKEN: ${{ secrets.MISSKEY_TOKEN }}
+          REPORT_TO: ${{ vars.REPORT_TO }}
+          PAGE_NAME: ${{ vars.PAGE_NAME }}
+          MISSKEY_URL_2: ${{ secrets.MISSKEY_URL_2 }}
+          MISSKEY_TOKEN_2: ${{ secrets.MISSKEY_TOKEN_2 }}
+          REPORT_TO_2: ${{ vars.REPORT_TO_2 }}
+          PAGE_NAME_2: ${{ vars.PAGE_NAME_2 }}
+          MISSKEY_URL_3: ${{ secrets.MISSKEY_URL_3 }}
+          MISSKEY_TOKEN_3: ${{ secrets.MISSKEY_TOKEN_3 }}
+          REPORT_TO_3: ${{ vars.REPORT_TO_3 }}
+          PAGE_NAME_3: ${{ vars.PAGE_NAME_3 }}
+          MISSKEY_URL_4: ${{ secrets.MISSKEY_URL_4 }}
+          MISSKEY_TOKEN_4: ${{ secrets.MISSKEY_TOKEN_4 }}
+          REPORT_TO_4: ${{ vars.REPORT_TO_4 }}
+          PAGE_NAME_4: ${{ vars.PAGE_NAME_4 }}
+          MISSKEY_URL_5: ${{ secrets.MISSKEY_URL_5 }}
+          MISSKEY_TOKEN_5: ${{ secrets.MISSKEY_TOKEN_5 }}
+          REPORT_TO_5: ${{ vars.REPORT_TO_5 }}
+          PAGE_NAME_5: ${{ vars.PAGE_NAME_5 }}
 
       # サーバーごとに設定済みの widget.is と README（npm run update が DIST_DIR に作る）を widget ブランチに置く。
       # main とは別の、履歴を持たない1コミットだけのブランチ。内容が変わったときだけ上書きする。

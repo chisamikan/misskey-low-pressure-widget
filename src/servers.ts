@@ -1,5 +1,6 @@
 // 更新するサーバーの設定を環境変数から読む。
 // 1台目は MISSKEY_URL / MISSKEY_TOKEN / REPORT_TO / PAGE_NAME、2台目以降は末尾に _2, _3 … を付ける（番号は飛んでもよい）。
+// GitHub Actions から渡しているのは _5 まで（.github/workflows/update.yml）。
 // REPORT_TO_n と PAGE_NAME_n は省略でき、省略したら1台目の値を使う。
 
 export const DEFAULT_PAGE_NAME = 'low-pressure-data';

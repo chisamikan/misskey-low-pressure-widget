@@ -18,14 +18,7 @@ import { dirname, join } from 'node:path';
 
 const STALE_FAIL_HOURS = 6;
 
-// GitHub Actions では、Secrets と Variables を toJSON でまとめて渡す（番号付きの設定を上限なしで読むため）。
-// 手元で実行するときは、ふつうの環境変数で渡せる
-const env: Record<string, string | undefined> = {
-	...process.env,
-	...parseJsonEnv('VARS_JSON'),
-	...parseJsonEnv('SECRETS_JSON'),
-};
-const servers = readServers(env);
+const servers = readServers(process.env);
 if (servers.length === 0) throw new Error('環境変数 MISSKEY_URL と MISSKEY_TOKEN を設定してください');
 
 // GitHub Actions が実行中のリポジトリを教えてくれるので、フォーク版なら自動でフォーク先の URL になる
@@ -149,9 +142,3 @@ function writeDist(dir: string) {
 	console.log(listed.length > 0 ? `配布用ファイルを作りました（${listed.join(', ')}）: ${dir}` : '配布するサーバーはありません');
 }
 
-function parseJsonEnv(name: string): Record<string, string> {
-	const text = process.env[name];
-	if (!text) return {};
-	const obj = JSON.parse(text) as Record<string, unknown>;
-	return Object.fromEntries(Object.entries(obj).filter((e): e is [string, string] => typeof e[1] === 'string'));
-}
