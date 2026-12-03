@@ -33,8 +33,8 @@ Bot アカウントは使わない（Misskey.io での Bot 凍結を避けるた
 | プライバシー | 地域名は既定で非表示。地点選択は ⚙ 設定パネル内。設定は `Mk:save` |
 | 異常表示 | 取得失敗（再読み込み）／形式不正／12時間以上古い を区別 |
 | エラー報告 | ウィジェット: リンク列の「不具合・要望」（常設の操作は ⚙ 🔄 ❓ ℹ️ 不具合・要望 の MFM clickable リンク。Ui:C:buttons は1個あたり最低幅 100px で狭い列だと折り返すため） → 自由記述＋現在の状態を確認後にDM（地点は含めない）。更新失敗: GitHub 標準の失敗メール |
-| 報告先 | 環境変数 `REPORT_TO` → ページのデータに埋め込み。ウィジェット冒頭に予備設定 |
-| 他サーバー | リポジトリをフォークして Secrets を設定 |
+| 報告先 | 環境変数 `REPORT_TO`（必須。未設定なら更新スクリプトが失敗する）→ ページのデータに埋め込み。ウィジェット冒頭に予備設定 |
+| 他サーバー | リポジトリをフォークして Secrets を設定。更新スクリプトがそのサーバー用に設定済みの widget.is と README を作り、ワークフローが `widget` ブランチ（履歴なしの1コミット）に置く。main は書き換えない |
 | ライセンス | MIT。Open-Meteo (CC BY 4.0・非商用) のクレジットを表示 |
 
 ## データ形式（format 1）
@@ -52,11 +52,15 @@ Bot アカウントは使わない（Misskey.io での Bot 凍結を避けるた
   "points": { "01": "<96文字>", ..., "47": "<96文字>" },
   "weather": { "01": "<96文字>", ..., "47": "<96文字>" },  // 後から追加した任意項目
   "widgetVersion": "1.9.0",           // 後から追加した任意項目。null 可
-  "sourceUrl": "https://github.com/chisamikan/misskey-low-pressure-widget"  // 後から追加した任意項目。null 可
+  "sourceUrl": "https://github.com/chisamikan/misskey-low-pressure-widget",  // 後から追加した任意項目。null 可
+  "readmeUrl": "https://github.com/you/fork/blob/widget/README.md",          // 後から追加した任意項目。フォーク版のみ。null 可
+  "widgetUrl": "https://github.com/you/fork/blob/widget/widget/widget.is"    // 後から追加した任意項目。フォーク版のみ。null 可
 }
 ```
 
-`sourceUrl` は format 1 に後から追加した任意項目。更新スクリプトが GitHub Actions の `GITHUB_SERVER_URL` と `GITHUB_REPOSITORY` から作るので、フォーク版では自動でフォーク先の URL になる。ウィジェットは ℹ️ の「ソースコード」と、新しいバージョンの案内にある widget.is へのリンク（`<sourceUrl>/blob/HEAD/widget/widget.is`）に使い、無ければ widget.is の `SOURCE_URL` を使う。
+`sourceUrl` は format 1 に後から追加した任意項目。更新スクリプトが GitHub Actions の `GITHUB_SERVER_URL` と `GITHUB_REPOSITORY` から作るので、フォーク版では自動でフォーク先の URL になる。ウィジェットは ℹ️ の「ソースコード」に使い、無ければ widget.is の `SOURCE_URL` を使う。
+
+`readmeUrl` と `widgetUrl` は format 1 に後から追加した任意項目。フォーク版（`GITHUB_REPOSITORY` が本家以外で、`DIST_DIR` が設定されているとき）だけ、`widget` ブランチの README と設定済み widget.is を指す。ウィジェットは ❓ ヘルプの README へのリンクと、新しいバージョンの案内にある widget.is へのリンクに使い、無ければ `<sourceUrl>/blob/HEAD/README.md` と `<sourceUrl>/blob/HEAD/widget/widget.is` を使う。
 
 `widgetVersion` は format 1 に後から追加した任意項目。更新スクリプトがリポジトリの `widget/widget.is` から `WIDGET_VERSION` を読んで載せる。ウィジェットは自分のバージョンがこれより古いと、更新を案内する。
 

@@ -3,7 +3,7 @@
 // https://github.com/chisamikan/misskey-low-pressure-widget  (MIT License)
 // 気象データ: Open-Meteo.com (CC BY 4.0)
 
-// ===== 設定（フォークして自分でデータを更新する場合はここを書き換える） =====
+// ===== 設定（フォーク版では更新スクリプトが自動で書き換えたものを widget ブランチに置くので、手で書き換えない） =====
 // データのページを置いているアカウントのユーザー名（@ なし）
 let PAGE_USERNAME = "chisamikan"
 // データのページの name（更新スクリプトの PAGE_NAME と同じ）
@@ -12,7 +12,7 @@ let PAGE_NAME = "low-pressure-data"
 let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 // =====================================================================
 
-let WIDGET_VERSION = "1.11.0"
+let WIDGET_VERSION = "1.12.0"
 let AUTHOR_ACCOUNT = "@chisamikan@misskey.io" // 作者のアカウント（フォークしても書き換えない）
 let SOURCE_URL = "https://github.com/chisamikan/misskey-low-pressure-widget"
 let FORMAT_VERSION = 1
@@ -389,10 +389,20 @@ var reportText = ""
 }
 
 // ソースコードの URL。データに載っていればそれ（フォーク版ならフォーク先）、無ければ SOURCE_URL
-// 更新案内の widget.is へのリンクもここから作る（blob/HEAD は既定ブランチを指す）
 @sourceUrl() {
 	if data != null && Core:type(data.sourceUrl) == "str" && data.sourceUrl != "" { data.sourceUrl }
 	else { SOURCE_URL }
+}
+
+// ❓ の README と、更新案内の widget.is の URL。フォーク版ではそのサーバー用のもの（widget ブランチ）がデータに載る
+// 無ければソースコードの既定ブランチのもの（blob/HEAD は既定ブランチを指す）
+@readmeUrl() {
+	if data != null && Core:type(data.readmeUrl) == "str" && data.readmeUrl != "" { data.readmeUrl }
+	else { `{sourceUrl()}/blob/HEAD/README.md` }
+}
+@widgetUrl() {
+	if data != null && Core:type(data.widgetUrl) == "str" && data.widgetUrl != "" { data.widgetUrl }
+	else { `{sourceUrl()}/blob/HEAD/widget/widget.is` }
 }
 
 // ❓ で開くヘルプ。MkDialog は本文を MFM で描くので、URL やメンションはリンクになる
@@ -409,10 +419,10 @@ var reportText = ""
 		"❓ ヘルプ：この画面",
 		"ℹ️ 情報：バージョン・作者・ライセンスなど",
 	]
-	if reportTarget() != "" { lines.push("不具合・要望：作者にDMを送る（地点情報は送りません）") }
+	if reportTarget() != "" { lines.push(`不具合・要望：{reportTarget()} にDMを送る（地点情報は送りません）`) }
 	Mk:dialog("ヘルプ", lines.concat([
 		"",
-		`詳しくは [README]({sourceUrl()}/blob/HEAD/README.md) を見てください。`,
+		`詳しくは [README]({readmeUrl()}) を見てください。`,
 	]).join(Str:lf), "question")
 }
 
@@ -437,7 +447,7 @@ var reportText = ""
 	var parts = []
 	let newer = newerVersion()
 	if newer != null {
-		parts.push(Ui:C:mfm({ text: `🆕 新しいバージョン v{newer} があります。[widget.is]({sourceUrl()}/blob/HEAD/widget/widget.is) の中身をウィジェットに貼り直してください。` }))
+		parts.push(Ui:C:mfm({ text: `🆕 新しいバージョン v{newer} があります。[widget.is]({widgetUrl()}) の中身をウィジェットに貼り直してください。` }))
 	}
 	if errKind != null { parts = parts.concat(errorView()) }
 	elif pref != null && data != null { parts = parts.concat(forecastView()) }

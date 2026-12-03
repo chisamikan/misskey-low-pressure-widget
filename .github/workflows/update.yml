@@ -18,7 +18,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write # フォーク版で、配布用ファイルを widget ブランチに置くのに使う
   actions: write # 次回の予約と、60日停止対策の再有効化に使う
 
 env:
@@ -66,6 +66,40 @@ jobs:
 
       - run: npm test
       - run: npm run update
+        env:
+          DIST_DIR: ${{ runner.temp }}/widget-dist
+
+      # フォーク版だけ：そのサーバー用に設定済みの widget.is と README（npm run update が DIST_DIR に作る）を
+      # widget ブランチに置く。main とは別の、履歴を持たない1コミットだけのブランチ。内容が変わったときだけ上書きする
+      - name: widget ブランチを更新
+        if: ${{ github.repository != 'chisamikan/misskey-low-pressure-widget' }}
+        env:
+          DIST_DIR: ${{ runner.temp }}/widget-dist
+          GIT_INDEX_FILE: ${{ runner.temp }}/widget-dist-index
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898233+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898233+github-actions[bot]@users.noreply.github.com
+        run: |
+          if [ ! -f "$DIST_DIR/widget/widget.is" ]; then
+            echo "配布用ファイルが無いためスキップします"
+            exit 0
+          fi
+          g() { git --git-dir="$GITHUB_WORKSPACE/.git" --work-tree="$DIST_DIR" "$@"; }
+          cd "$DIST_DIR"
+          g add -A
+          tree=$(g write-tree)
+          old=""
+          if g fetch -q --depth=1 origin widget 2>/dev/null; then
+            old=$(g rev-parse -q --verify 'FETCH_HEAD^{tree}' || true)
+          fi
+          if [ "$tree" = "$old" ]; then
+            echo "widget ブランチは最新です"
+            exit 0
+          fi
+          commit=$(g commit-tree "$tree" -m "このサーバー用に設定済みのウィジェットと README を自動で作成")
+          g push -q -f origin "$commit:refs/heads/widget"
+          echo "widget ブランチを更新しました: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/widget"
 
       # 公開リポジトリは60日間活動がないとスケジュール実行が止まるため、毎月1日に再有効化してカウントをリセットする
       - name: Keep schedule alive

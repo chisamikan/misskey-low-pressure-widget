@@ -33,7 +33,7 @@ export async function readPageText(cfg: Config, name: string): Promise<string | 
 
 /** トークンの持ち主のページ（name 指定）を本文ごと上書きする。無ければ作る。
  *  必要な権限は read:account と write:pages のみ（ノートは一切作らない） */
-export async function upsertPage(cfg: Config, name: string, text: string): Promise<string> {
+export async function upsertPage(cfg: Config, name: string, text: string): Promise<{ pageUrl: string; username: string }> {
 	const { username, page } = await showPage(cfg, name);
 	const fields = {
 		title: '気圧変動つらあじウィジェット用データ',
@@ -42,5 +42,5 @@ export async function upsertPage(cfg: Config, name: string, text: string): Promi
 	};
 	if (page) await api(cfg, 'pages/update', { pageId: page.id, ...fields });
 	else await api(cfg, 'pages/create', { name, variables: [], script: '', ...fields });
-	return `${cfg.url.replace(/\/$/, '')}/@${username}/pages/${name}`;
+	return { pageUrl: `${cfg.url.replace(/\/$/, '')}/@${username}/pages/${name}`, username };
 }

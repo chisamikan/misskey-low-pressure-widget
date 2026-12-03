@@ -7,18 +7,23 @@
 import { readPageText, upsertPage } from './misskey.ts';
 import { fetchPressures } from './openmeteo.ts';
 import { buildPayload, readWidgetVersion } from './payload.ts';
-import { readFileSync } from 'node:fs';
+import { customizeWidget, distUrls, serverReadme, UPSTREAM_REPO } from './dist.ts';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const STALE_FAIL_HOURS = 6;
 
-const { MISSKEY_URL: url, MISSKEY_TOKEN: token } = process.env;
+const { MISSKEY_URL: url, MISSKEY_TOKEN: token, REPORT_TO: reportTo } = process.env;
 if (!url || !token) throw new Error('環境変数 MISSKEY_URL と MISSKEY_TOKEN を設定してください');
+// 未設定だとウィジェットの予備の報告先（本家の作者）へ報告が届いてしまうため必須にする
+if (!reportTo) throw new Error('環境変数 REPORT_TO（ウィジェットからの報告先。例: @you@misskey.io）を設定してください');
 const cfg = { url, token };
 const pageName = process.env.PAGE_NAME || 'low-pressure-data';
-const reportTo = process.env.REPORT_TO || null;
 // GitHub Actions が実行中のリポジトリを教えてくれるので、フォーク版なら自動でフォーク先の URL になる
 const { GITHUB_SERVER_URL: ghServer, GITHUB_REPOSITORY: ghRepo } = process.env;
 const sourceUrl = ghServer && ghRepo ? `${ghServer}/${ghRepo}` : null;
+// フォーク版では、そのサーバー用に設定済みの widget.is と README を DIST_DIR に書き出す（ワークフローが widget ブランチに置く）
+const distDir = process.env.DIST_DIR || null;
+const distSourceUrl = distDir && ghRepo !== UPSTREAM_REPO ? sourceUrl : null;
 
 let series;
 try {
@@ -34,16 +39,30 @@ try {
 }
 
 // ウィジェットの更新案内用に、リポジトリにある最新の widget.is のバージョンを載せる
-let widgetVersion: string | null = null;
+const widgetFile = new URL('../widget/widget.is', import.meta.url);
+let widgetSource: string | null = null;
 try {
-	widgetVersion = readWidgetVersion(readFileSync(new URL('../widget/widget.is', import.meta.url), 'utf8'));
+	widgetSource = readFileSync(widgetFile, 'utf8');
 } catch (e) {
 	console.warn(`::warning::widget/widget.is を読めませんでした（更新案内は出ません）: ${e}`);
 }
+const widgetVersion = widgetSource == null ? null : readWidgetVersion(widgetSource);
 
-const payload = buildPayload(series, Date.now(), reportTo, widgetVersion, sourceUrl);
-const pageUrl = await upsertPage(cfg, pageName, JSON.stringify(payload));
+const urls = distSourceUrl ? distUrls(distSourceUrl) : { readmeUrl: null, widgetUrl: null };
+const payload = buildPayload(series, Date.now(), { reportTo, widgetVersion, sourceUrl, ...urls });
+const { pageUrl, username } = await upsertPage(cfg, pageName, JSON.stringify(payload));
 console.log(`更新しました: ${pageUrl}（${payload.generatedLabel} 生成）`);
+
+if (distDir && distSourceUrl) {
+	if (widgetSource == null) throw new Error('widget/widget.is を読めないため、配布用ファイルを作れません');
+	const settings = { host: new URL(url).host, username, pageName, reportTo };
+	const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+	mkdirSync(`${distDir}/widget`, { recursive: true });
+	writeFileSync(`${distDir}/widget/widget.is`, customizeWidget(widgetSource, settings));
+	writeFileSync(`${distDir}/README.md`, serverReadme(readme, settings));
+	copyFileSync(new URL('../LICENSE', import.meta.url), `${distDir}/LICENSE`);
+	console.log(`配布用ファイルを作りました: ${distDir}`);
+}
 
 async function currentDataAgeHours(): Promise<number | null> {
 	try {

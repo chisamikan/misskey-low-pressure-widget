@@ -30,7 +30,14 @@ export type Payload = {
 	widgetVersion: string | null;
 	/** format 1 に後から追加した任意項目。データを更新しているリポジトリの URL（フォーク版ならフォーク先。ウィジェットの情報に表示する） */
 	sourceUrl: string | null;
+	/** format 1 に後から追加した任意項目。❓ ヘルプの README の URL（フォーク版ならそのサーバー用の README） */
+	readmeUrl: string | null;
+	/** format 1 に後から追加した任意項目。更新案内の widget.is の URL（フォーク版ならそのサーバー用に設定済みのもの） */
+	widgetUrl: string | null;
 };
+
+/** 予報以外にページに載せる項目 */
+export type PayloadMeta = Pick<Payload, 'reportTo' | 'widgetVersion' | 'sourceUrl' | 'readmeUrl' | 'widgetUrl'>;
 
 /** 指定時刻を含む JST の日の 0:00 (epoch ms) */
 export function jstMidnight(ms: number): number {
@@ -42,7 +49,7 @@ export function readWidgetVersion(source: string): string | null {
 	return source.match(/^let WIDGET_VERSION = "(\d+(?:\.\d+)*)"/m)?.[1] ?? null;
 }
 
-export function buildPayload(series: readonly Series[], now: number, reportTo: string | null, widgetVersion: string | null, sourceUrl: string | null): Payload {
+export function buildPayload(series: readonly Series[], now: number, meta: PayloadMeta): Payload {
 	const t0 = jstMidnight(now);
 	const points: Record<string, string> = {};
 	const weather: Record<string, string> = {};
@@ -63,10 +70,12 @@ export function buildPayload(series: readonly Series[], now: number, reportTo: s
 		generatedLabel: timeLabel.format(now),
 		t0,
 		days,
-		reportTo,
+		reportTo: meta.reportTo,
 		points,
 		weather,
-		widgetVersion,
-		sourceUrl,
+		widgetVersion: meta.widgetVersion,
+		sourceUrl: meta.sourceUrl,
+		readmeUrl: meta.readmeUrl,
+		widgetUrl: meta.widgetUrl,
 	};
 }
