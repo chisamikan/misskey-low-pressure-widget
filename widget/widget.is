@@ -416,9 +416,9 @@ let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
 @reportView() {
 	let attach = if errKind != null || isStale() { "現在のエラー情報も自動で添えます。" } else { "" }
 	[Ui:C:container({ rounded: true, padding: 8, children: [
-		Ui:C:mfm({ text: `<small>{reportTarget()} にDMで連絡できます。{attach}地点情報は送りません。すべてに返信・対応できるとは限りません。送れるのは{REPORT_MAX_LEN}文字まで、{REPORT_INTERVAL_MIN}分に1件、24時間に{REPORT_DAILY_MAX}件までです。</small>` }),
+		Ui:C:mfm({ text: `<small>{reportTarget()} にDMで連絡できます。{attach}地点情報は送りません。すべてに返信・対応できるとは限りません。</small>` }),
 		Ui:C:textarea({
-			label: "不具合・要望の内容",
+			label: `不具合・要望の内容（最大{REPORT_MAX_LEN}文字）`,
 			default: reportText,
 			onInput: @(v) { reportText = v },
 		}),
