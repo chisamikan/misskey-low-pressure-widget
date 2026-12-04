@@ -33,8 +33,8 @@ Misskey の **AiScript App ウィジェット**です。
 <!-- server-names -->
 - Misskey.io
 - PrisMisskey
-- まっちゃすきー。
 - シュリンピア
+- まっちゃすきー。
 <!-- /server-names -->
 
 ほかの Misskey サーバーで使いたい場合は、ご自身での作業が必要になります。詳しくは [docs/self-hosting.md](docs/self-hosting.md) をご覧ください。
@@ -45,8 +45,8 @@ Misskey の **AiScript App ウィジェット**です。
    <!-- servers -->
    - [Misskey.io](widget/widget.is)
    - [PrisMisskey](https://github.com/chisamikan/misskey-low-pressure-widget/blob/widget/prismisskey.space/widget/widget.is)
-   - [まっちゃすきー。](https://github.com/chisamikan/misskey-low-pressure-widget/blob/widget/mattyaski.co/widget/widget.is)
    - [シュリンピア](https://github.com/chisamikan/misskey-low-pressure-widget/blob/widget/mk.shrimpia.network/widget/widget.is)
+   - [まっちゃすきー。](https://github.com/chisamikan/misskey-low-pressure-widget/blob/widget/mattyaski.co/widget/widget.is)
    <!-- /servers -->
 
 2. Misskey でウィジェットの追加から **AiScript App** を選ぶ
