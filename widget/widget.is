@@ -14,7 +14,7 @@ let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 let SOURCE_URL = "https://github.com/chisamikan/misskey-low-pressure-widget"
 // =====================================================================
 
-let WIDGET_VERSION = "1.16.0"
+let WIDGET_VERSION = "1.16.1"
 let AUTHOR_ACCOUNT = "@chisamikan@misskey.io" // 作者のアカウント（フォークしても書き換えない）
 let FORMAT_VERSION = 1
 let HOUR = 3600000
@@ -37,17 +37,33 @@ let PREFS = [
 	["46", "鹿児島県"], ["47", "沖縄県"],
 ]
 
+// ----- 保存 -----
+// Mk:save の保存場所は、すべての AiScript App ウィジェット（とボタン・AiScript コンソールのウィジェット）で共用なので、
+// ほかのウィジェットと名前がぶつからないよう、接頭辞を付ける
+let KEY_PREFIX = "lowPressure:"
+@loadSetting(key) {
+	let v = Mk:load(`{KEY_PREFIX}{key}`)
+	if v != null { return v }
+	// v1.16.0 までは接頭辞なしで保存していたので、引き継ぐ。ほかのウィジェットが保存したものかもしれないので、使う側で形を確かめる。
+	// 古いものは、ほかのウィジェットのものかもしれないので消さない
+	let old = Mk:load(key)
+	if old != null { Mk:save(`{KEY_PREFIX}{key}`, old) }
+	old
+}
+@saveSetting(key, v) { Mk:save(`{KEY_PREFIX}{key}`, v) }
+
 // ----- 状態 -----
 var data = null        // ページから読んだデータ
 var errKind = null     // null / "fetch" / "format"
 var errDetail = ""
 var loadedAt = 0       // 最後に読み込んだ時刻（epoch ms）
-var pref = Mk:load("pref")
-var showName = Mk:load("showName") == true
-var fallingOnly = Mk:load("fallingOnly") == true // 気圧の上昇（↑）を安定として扱う
-var darkMode = Mk:load("darkMode") == true // 表示の対象外のマスを ⬜ でなく ⬛ にする
-var showGrid = Mk:load("showGrid") != false // 3時間ごとのマスの表。既定で表示
-var cvdColors = Mk:load("cvdColors") == true // 色覚の多様性に配慮して、安定を 🟩 でなく 🟦 にする
+var pref = loadSetting("pref")
+if PREFS.filter(@(p) { p[0] == pref }).len == 0 { pref = null } // 地点のコードでなければ未選択にする
+var showName = loadSetting("showName") == true
+var fallingOnly = loadSetting("fallingOnly") == true // 気圧の上昇（↑）を安定として扱う
+var darkMode = loadSetting("darkMode") == true // 表示の対象外のマスを ⬜ でなく ⬛ にする
+var showGrid = loadSetting("showGrid") != false // 3時間ごとのマスの表。既定で表示
+var cvdColors = loadSetting("cvdColors") == true // 色覚の多様性に配慮して、安定を 🟩 でなく 🟦 にする
 var settingsOpen = pref == null
 var reportOpen = false
 var reportText = ""
@@ -220,7 +236,7 @@ let HOST_CHARS = `{ALPHA}{DIGITS}-.:`
 }
 
 // ----- 報告の制限（いたずらや連投を防ぐ） -----
-// 記録はこのウィジェットの中（Mk:save）にしか残らないので、スクリプトを書き換えれば外せる。
+// 記録はブラウザの中（Mk:save）にしか残らないので、スクリプトを書き換えれば外せる。
 // 誤操作や軽いいたずらを防ぐためのもので、しつこい相手には Misskey のミュート・ブロックで対応する
 let REPORT_MIN_LEN = 5
 let REPORT_MAX_LEN = 500
@@ -229,7 +245,7 @@ let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
 
 // 直近24時間に送った時刻（epoch ms）の一覧
 @recentReports() {
-	let log = Mk:load("reportLog")
+	let log = loadSetting("reportLog")
 	if Core:type(log) != "arr" { return [] }
 	let now = Date:now()
 	log.filter(@(t) { Core:type(t) == "num" && t <= now && now - t < 24 * HOUR })
@@ -249,7 +265,7 @@ let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
 	let kinds = []
 	each let c, message.to_arr() { if !kinds.incl(c) { kinds.push(c) } }
 	if kinds.len < 3 { return "内容を読み取れませんでした。不具合の状況や要望を書いてください" }
-	if message == Mk:load("lastReportText") { return "同じ内容はすでに送っています" }
+	if message == loadSetting("lastReportText") { return "同じ内容はすでに送っています" }
 	let recent = recentReports()
 	let now = Date:now()
 	if recent.len >= REPORT_DAILY_MAX {
@@ -267,8 +283,8 @@ let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
 @recordReport(message) {
 	let log = recentReports()
 	log.push(Date:now())
-	Mk:save("reportLog", log)
-	Mk:save("lastReportText", message)
+	saveSetting("reportLog", log)
+	saveSetting("lastReportText", message)
 }
 
 // 利用者が書いた文の MFM を効かなくする（メンションで他の人に通知を飛ばしたり、文字を巨大にしたりできないように）。
@@ -455,7 +471,7 @@ let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
 			onChange: @(v) {
 				if v != "" {
 					pref = v
-					Mk:save("pref", v)
+					saveSetting("pref", v)
 					settingsOpen = false
 					render()
 				}
@@ -467,7 +483,7 @@ let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
 			default: showName,
 			onChange: @(v) {
 				showName = v
-				Mk:save("showName", v)
+				saveSetting("showName", v)
 				render()
 			},
 		}),
@@ -477,7 +493,7 @@ let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
 			default: fallingOnly,
 			onChange: @(v) {
 				fallingOnly = v
-				Mk:save("fallingOnly", v)
+				saveSetting("fallingOnly", v)
 				render()
 			},
 		}),
@@ -487,7 +503,7 @@ let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
 			default: showGrid,
 			onChange: @(v) {
 				showGrid = v
-				Mk:save("showGrid", v)
+				saveSetting("showGrid", v)
 				render()
 			},
 		}),
@@ -497,7 +513,7 @@ let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
 			default: darkMode,
 			onChange: @(v) {
 				darkMode = v
-				Mk:save("darkMode", v)
+				saveSetting("darkMode", v)
 				render()
 			},
 		}),
@@ -507,7 +523,7 @@ let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
 			default: cvdColors,
 			onChange: @(v) {
 				cvdColors = v
-				Mk:save("cvdColors", v)
+				saveSetting("cvdColors", v)
 				render()
 			},
 		}),
@@ -535,7 +551,7 @@ let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
 // ❓ で開くヘルプ。MkDialog は本文を MFM で描くので、URL やメンションはリンクになる
 @showHelp() {
 	let lines = [
-		"直近72時間で気圧が大きく変化する時間帯を表示します。",
+		"この先72時間で気圧が大きく変化する時間帯を表示します。",
 		"",
 		`{levelIcon(0)} 安定　🟨 注意（3時間で±2hPa以上）　🟥 警戒（±4hPa以上）`,
 		`↗️ 上昇　↘️ 下降（🟥 のときは ⬆️ ⬇️）です。{if fallingOnly "（いまは下降だけ表示しています）" else ""}`,
@@ -610,10 +626,21 @@ let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
 	Ui:render(parts)
 }
 
+// 起動した版を書いておく。ウィジェットの中身を貼り替えても、サーバーによっては古いスクリプトが止まらずに動き続け、
+// 自動更新のたびに古い版の画面で上書きしてしまう（misskey.io で確認。本家は止める）。
+// そこで、あとから別の版が起動していたら、自分の自動更新を止める（同じ版どうしなら止めない。タブを2つ開いたときなど）
+let RUNNING_KEY = "runningVersion"
+saveSetting(RUNNING_KEY, WIDGET_VERSION)
+var stopTick = null
+
 // 開いたままのとき：「今」の位置と「データが古い」の判定を進め、新しいデータも読み直す。
 // 設定や不具合・要望を開いている間は、入力中の内容やフォーカスを消さないよう何もしない（閉じた後の回で追いつく）。
 // 自動の読み直しで取得に失敗したときは、手元のデータを表示したままにする（古くなれば「データが古い」と出る）
 @tick() {
+	if Mk:load(`{KEY_PREFIX}{RUNNING_KEY}`) != WIDGET_VERSION {
+		if stopTick != null { stopTick() }
+		return null
+	}
 	if settingsOpen || reportOpen { return null }
 	if Date:now() - loadedAt >= RELOAD_MIN * 60000 {
 		let prev = data
@@ -629,4 +656,4 @@ let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
 
 load()
 render()
-Async:interval(TICK_MIN * 60000, tick)
+stopTick = Async:interval(TICK_MIN * 60000, tick)
