@@ -28,6 +28,17 @@ Misskey の **AiScript App ウィジェット**です。
 ## 使い方
 <!-- fork:setup -->
 <!-- この印から /fork:setup までは、widget ブランチの各サーバー用の README でそのサーバー用の説明に差し替わる（src/dist.ts） -->
+このウィジェットは現在、次の Misskey サーバーに対応しています。
+
+<!-- server-names -->
+- Misskey.io
+- PrisMisskey
+- まっちゃすきー。
+- シュリンピア
+<!-- /server-names -->
+
+ほかの Misskey サーバーで使いたい場合は、ご自身での作業が必要になります。詳しくは [docs/self-hosting.md](docs/self-hosting.md) をご覧ください。
+
 ### セットアップ
 1. 使用しているサーバーを選び、右上のコピーボタン（スマートフォンの場合は…ボタンからCopyをタップ）で中身をまるごとコピーする
    <!-- 次の servers から /servers までは、毎時の更新で自動で作り直す（サーバーの名前は各サーバーの nodeinfo から。src/update.ts） -->
@@ -109,14 +120,6 @@ Misskey の **AiScript App ウィジェット**です。
 - **「不具合・要望」が送れない**：いたずらや連投を防ぐため、送れる文字数や回数には制限があります。GitHub のアカウントをお持ちの方は、[Issue](https://github.com/chisamikan/misskey-low-pressure-widget/issues) から送ることもできます。どちらも使えない場合は、作者の Misskey アカウント [@chisamikan@misskey.io](https://misskey.io/@chisamikan) に直接DMしてください
 <!-- /fork:report-limit -->
 
-<!-- fork:other-servers -->
-<!-- この印から /fork:other-servers までは、widget ブランチの各サーバー用の README では消える（src/dist.ts） -->
-## ほかのサーバーで使いたい方へ
-ウィジェットはサーバーごとに別のもので、上の「セットアップ」に並んでいないサーバーでは使えません。使うには、そのサーバー用のデータを更新する仕組みと、そのサーバー用に設定したウィジェットが必要です。
-
-そのサーバー用のウィジェットを用意している人（運用者）がいれば、その人から案内された URL のものを使ってください。自分で用意する場合の手順は [docs/self-hosting.md](docs/self-hosting.md) にまとめています。
-
-<!-- /fork:other-servers -->
 ## ライセンス・クレジット
 
 - 作者: [千紗みかん](https://misskey.io/@chisamikan)

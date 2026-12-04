@@ -122,8 +122,9 @@ test('setServerList: 実際の README の一覧を、字下げをそろえて書
 	];
 	const out = setServerList(readme, items);
 	assert.match(out, /<!-- servers -->\n {3}- \[Misskey\.io\]\(widget\/widget\.is\)\n {3}- \[まっちゃすきー。\]\(https:\/\/github\.com\/x\/y\/blob\/widget\/mattyaski\.co\/widget\/widget\.is\)\n {3}<!-- \/servers -->/);
-	// 一覧の外は変えない
-	const outside = (s: string) => s.replace(/<!-- servers -->[\s\S]*?<!-- \/servers -->/, '');
+	assert.match(out, /<!-- server-names -->\n- Misskey\.io\n- まっちゃすきー。\n<!-- \/server-names -->/);
+	// 一覧と名前の外は変えない
+	const outside = (s: string) => s.replace(/<!-- servers -->[\s\S]*?<!-- \/servers -->/, '').replace(/<!-- server-names -->[\s\S]*?<!-- \/server-names -->/, '');
 	assert.equal(outside(out), outside(readme));
 	// 同じ一覧なら何も変わらない
 	assert.equal(setServerList(out, items), out);

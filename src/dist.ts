@@ -87,14 +87,21 @@ export function currentServerNames(readme: string): Map<string, string> {
 	return names;
 }
 
-/** README の一覧を items に書き換える。印が無ければ失敗する */
+// 「使い方」の冒頭に箇条書きで並べるサーバーの名前（<!-- server-names --> 〜 <!-- /server-names -->）
+const SERVER_NAMES_RE = /(<!-- server-names -->\n)[\s\S]*?(\n<!-- \/server-names -->)/;
+
+/** README の一覧と、文の中のサーバーの名前を items に書き換える。印が無ければ失敗する */
 export function setServerList(readme: string, items: readonly ServerListItem[]): string {
 	const m = SERVERS_RE.exec(readme);
 	if (!m) throw new Error('README.md に <!-- servers --> 〜 <!-- /servers --> が見つかりません');
+	if (!SERVER_NAMES_RE.test(readme)) throw new Error('README.md に <!-- server-names --> 〜 <!-- /server-names --> が見つかりません');
 	// 印と同じだけ字下げする（番号付きの手順の中に置いているため）
 	const indent = /^[ \t]*/.exec(m[3].slice(1))![0];
 	const lines = items.map(i => `${indent}- [${safeServerName(i.name)}](${i.url})`);
-	return readme.replace(SERVERS_RE, (_, open, _old, close) => `${open}${lines.join('\n')}${close}`);
+	const names = items.map(i => `- ${safeServerName(i.name)}`).join('\n');
+	return readme
+		.replace(SERVERS_RE, (_, open, _old, close) => `${open}${lines.join('\n')}${close}`)
+		.replace(SERVER_NAMES_RE, (_, open, close) => `${open}${names}${close}`);
 }
 
 /** "@user@host" → プロフィールへのリンク。形が違えばそのまま返す */
@@ -117,8 +124,6 @@ export function serverReadme(readme: string, s: DistSettings): string {
 4. 最初に設定画面が出るので、住んでいる地域（都道府県）を選ぶ
 
 これで完了です。気象データは約1時間ごとに更新され、画面を開いたままでもウィジェットが自動で読み直します。`,
-		// misskey.io 以外のサーバーへの案内。サーバー用の README では要らないので消す
-		'other-servers': '',
 		// 本家の Issue ではなく、運用者のリポジトリの Issue に案内する（Issues がオフなら案内しない）
 		// 直接DMする先は、ウィジェットの報告先と同じ運用者のアカウント
 		'report-limit': `- **「不具合・要望」が送れない**：いたずらや連投を防ぐため、送れる文字数や回数には制限があります。${
