@@ -1,7 +1,11 @@
 // 更新するサーバーの設定を環境変数から読む。
 // 1台目は MISSKEY_URL / MISSKEY_TOKEN / REPORT_TO / PAGE_NAME、2台目以降は末尾に _2, _3 … を付ける（番号は飛んでもよい）。
 // GitHub Actions から渡しているのは _10 まで（.github/workflows/update.yml）。
-// REPORT_TO_n と PAGE_NAME_n は省略でき、省略したら1台目の値を使う。
+// PAGE_NAME_n は省略でき、省略したら1台目の値を使う。
+// REPORT_TO_n（ウィジェットからの報告先）は、そのサーバーのアカウント（@ユーザー名@そのサーバーのホスト）でなければならない。
+// misskey.io などはスパム対策で他サーバーのアカウントからのメンションを制限しており、
+// フォロワーの少ないアカウントからのDMはエラーも出ずに届かないことがあるため。
+// 省略したら REPORT_TO を使うが、それも同じサーバーのアカウントでなければエラーにする。
 
 export const DEFAULT_PAGE_NAME = 'low-pressure-data';
 
@@ -51,7 +55,20 @@ export function readServers(env: Env): Server[] {
 		else if (!host) error = `MISSKEY_URL${sfx} が URL になっていません（例: https://misskey.example）`;
 		else if (!token) error = `MISSKEY_TOKEN${sfx} を設定してください`;
 		// 未設定だとウィジェットの予備の報告先（本家の作者）へ報告が届いてしまうため必須にする
-		else if (!reportTo) error = `REPORT_TO${sfx} か REPORT_TO（ウィジェットからの報告先。例: @you@misskey.io）を設定してください`;
+		else if (!reportTo) error = `REPORT_TO${sfx}（ウィジェットからの報告先。例: @you@${host}）を設定してください`;
+		else error = checkReportTo(reportTo, host, sfx, !get(`REPORT_TO${sfx}`));
 		return { index, name, label, url, host, token, reportTo, pageName, error };
 	});
+}
+
+/** 報告先が、そのサーバーのアカウント（@ユーザー名@ホスト）になっているか確かめる。問題なければ null */
+function checkReportTo(reportTo: string, host: string, sfx: string, fromDefault: boolean): string | null {
+	const m = reportTo.match(/^@[A-Za-z0-9_]+@([^@\s]+)$/);
+	const example = `@you@${host}`;
+	const from = fromDefault ? 'REPORT_TO' : `REPORT_TO${sfx}`;
+	if (!m) return `${from} は @ユーザー名@${host} の形で書いてください（いまは ${reportTo}。例: ${example}）`;
+	if (m[1].toLowerCase() === host.toLowerCase()) return null;
+	const why = 'misskey.io などは他サーバーのアカウントからのメンションを制限していて、報告のDMが届かないことがあります';
+	if (fromDefault) return `REPORT_TO${sfx} に ${host} のアカウントを設定してください（例: ${example}）。REPORT_TO の ${reportTo} は別のサーバーのアカウントです。${why}`;
+	return `REPORT_TO${sfx} は ${host} のアカウントにしてください（いまは ${reportTo}。例: ${example}）。${why}`;
 }
