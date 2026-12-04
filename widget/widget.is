@@ -14,7 +14,7 @@ let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 let SOURCE_URL = "https://github.com/chisamikan/misskey-low-pressure-widget"
 // =====================================================================
 
-let WIDGET_VERSION = "1.14.0"
+let WIDGET_VERSION = "1.15.0"
 let AUTHOR_ACCOUNT = "@chisamikan@misskey.io" // 作者のアカウント（フォークしても書き換えない）
 let FORMAT_VERSION = 1
 let HOUR = 3600000
@@ -214,12 +214,68 @@ let HOST_CHARS = `{ALPHA}{DIGITS}-.:`
 	].join(Str:lf)
 }
 
+// ----- 報告の制限（いたずらや連投を防ぐ） -----
+// 記録はこのウィジェットの中（Mk:save）にしか残らないので、スクリプトを書き換えれば外せる。
+// 誤操作や軽いいたずらを防ぐためのもので、しつこい相手には Misskey のミュート・ブロックで対応する
+let REPORT_MIN_LEN = 5
+let REPORT_MAX_LEN = 500
+let REPORT_INTERVAL_MIN = 10 // 前に送ってから、次に送れるまでの分数
+let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
+
+// 直近24時間に送った時刻（epoch ms）の一覧
+@recentReports() {
+	let log = Mk:load("reportLog")
+	if Core:type(log) != "arr" { return [] }
+	let now = Date:now()
+	log.filter(@(t) { Core:type(t) == "num" && t <= now && now - t < 24 * HOUR })
+}
+
+// 分数 → "8分" / "3時間"
+@waitText(ms) {
+	let m = Math:ceil(ms / 60000)
+	if m < 60 { `{m}分` } else { `{Math:ceil(m / 60)}時間` }
+}
+
+// 送れないなら、その理由。送れるなら null
+@reportBlocked(message) {
+	if message.len < REPORT_MIN_LEN { return `もう少し詳しく書いてください（{REPORT_MIN_LEN}文字以上）` }
+	if message.len > REPORT_MAX_LEN { return `{REPORT_MAX_LEN}文字以内にしてください（いまは{message.len}文字）` }
+	// 「ああああああ」のような、同じ文字の繰り返しだけのもの
+	let kinds = []
+	each let c, message.to_arr() { if !kinds.incl(c) { kinds.push(c) } }
+	if kinds.len < 3 { return "内容を読み取れませんでした。不具合の状況や要望を書いてください" }
+	if message == Mk:load("lastReportText") { return "同じ内容はすでに送っています" }
+	let recent = recentReports()
+	let now = Date:now()
+	if recent.len >= REPORT_DAILY_MAX {
+		var oldest = now
+		each let t, recent { if t < oldest { oldest = t } }
+		return `送れるのは24時間に{REPORT_DAILY_MAX}件までです。あと{waitText(oldest + 24 * HOUR - now)}ほどで送れるようになります`
+	}
+	var last = 0
+	each let t, recent { if t > last { last = t } }
+	let wait = last + REPORT_INTERVAL_MIN * 60000 - now
+	if wait > 0 { return `続けて送るには{REPORT_INTERVAL_MIN}分あけてください。あと{waitText(wait)}ほどで送れます` }
+	null
+}
+
+@recordReport(message) {
+	let log = recentReports()
+	log.push(Date:now())
+	Mk:save("reportLog", log)
+	Mk:save("lastReportText", message)
+}
+
+// 利用者が書いた文の MFM を効かなくする（メンションで他の人に通知を飛ばしたり、文字を巨大にしたりできないように）。
+// <plain> の中は MFM として読まれない。</plain> を書いて抜け出せないよう、先に消す
+@plainText(message) { `<plain>{message.replace("</plain>", "")}</plain>` }
+
 // 成功したら true
 @report(message) {
 	let target = reportTarget()
 	let body = [
 		"気圧変動つらあじウィジェット 不具合・要望",
-		message,
+		plainText(message),
 		"──",
 		diagnosis(),
 	].join(Str:lf)
@@ -241,6 +297,7 @@ let HOST_CHARS = `{ALPHA}{DIGITS}-.:`
 		Mk:dialog("送信できませんでした", `{note.name}`, "error")
 		return false
 	}
+	recordReport(message)
 	Mk:toast("送信しました。ありがとうございます！")
 	true
 }
@@ -359,7 +416,7 @@ let HOST_CHARS = `{ALPHA}{DIGITS}-.:`
 @reportView() {
 	let attach = if errKind != null || isStale() { "現在のエラー情報も自動で添えます。" } else { "" }
 	[Ui:C:container({ rounded: true, padding: 8, children: [
-		Ui:C:mfm({ text: `<small>{reportTarget()} にDMで連絡できます。{attach}地点情報は送りません。すべてに返信・対応できるとは限りません。</small>` }),
+		Ui:C:mfm({ text: `<small>{reportTarget()} にDMで連絡できます。{attach}地点情報は送りません。すべてに返信・対応できるとは限りません。送れるのは{REPORT_MAX_LEN}文字まで、{REPORT_INTERVAL_MIN}分に1件、24時間に{REPORT_DAILY_MAX}件までです。</small>` }),
 		Ui:C:textarea({
 			label: "不具合・要望の内容",
 			default: reportText,
@@ -367,9 +424,11 @@ let HOST_CHARS = `{ALPHA}{DIGITS}-.:`
 		}),
 		Ui:C:buttons({ buttons: [
 			{ text: "送信", primary: true, onClick: @() {
-				if reportText.trim() == "" {
-					Mk:dialog("内容が空です", "不具合の状況や要望を入力してください", "warning")
-				} elif report(reportText.trim()) {
+				let message = reportText.trim()
+				let blocked = reportBlocked(message)
+				if blocked != null {
+					Mk:dialog("送信できません", blocked, "warning")
+				} elif report(message) {
 					reportOpen = false
 					reportText = ""
 					render()
