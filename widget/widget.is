@@ -14,12 +14,15 @@ let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
 let SOURCE_URL = "https://github.com/chisamikan/misskey-low-pressure-widget"
 // =====================================================================
 
-let WIDGET_VERSION = "1.15.0"
+let WIDGET_VERSION = "1.16.0"
 let AUTHOR_ACCOUNT = "@chisamikan@misskey.io" // 作者のアカウント（フォークしても書き換えない）
 let FORMAT_VERSION = 1
 let HOUR = 3600000
 let RANGE_HOURS = 72
 let STALE_HOURS = 12
+// 開いたままでも表示が古くならないよう、TICK_MIN 分ごとに描き直し、前の読み込みから RELOAD_MIN 分たっていればデータも読み直す
+let TICK_MIN = 10
+let RELOAD_MIN = 30
 
 let PREFS = [
 	["01", "北海道"], ["02", "青森県"], ["03", "岩手県"], ["04", "宮城県"], ["05", "秋田県"],
@@ -38,6 +41,7 @@ let PREFS = [
 var data = null        // ページから読んだデータ
 var errKind = null     // null / "fetch" / "format"
 var errDetail = ""
+var loadedAt = 0       // 最後に読み込んだ時刻（epoch ms）
 var pref = Mk:load("pref")
 var showName = Mk:load("showName") == true
 var fallingOnly = Mk:load("fallingOnly") == true // 気圧の上昇（↑）を安定として扱う
@@ -128,6 +132,7 @@ let HOST_CHARS = `{ALPHA}{DIGITS}-.:`
 	data = null
 	errKind = null
 	errDetail = ""
+	loadedAt = Date:now()
 
 	let res = Mk:api("pages/show", { username: PAGE_USERNAME, name: PAGE_NAME })
 	if Core:type(res) == "error" {
@@ -605,5 +610,23 @@ let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
 	Ui:render(parts)
 }
 
+// 開いたままのとき：「今」の位置と「データが古い」の判定を進め、新しいデータも読み直す。
+// 設定や不具合・要望を開いている間は、入力中の内容やフォーカスを消さないよう何もしない（閉じた後の回で追いつく）。
+// 自動の読み直しで取得に失敗したときは、手元のデータを表示したままにする（古くなれば「データが古い」と出る）
+@tick() {
+	if settingsOpen || reportOpen { return null }
+	if Date:now() - loadedAt >= RELOAD_MIN * 60000 {
+		let prev = data
+		load()
+		if errKind == "fetch" && prev != null {
+			data = prev
+			errKind = null
+			errDetail = ""
+		}
+	}
+	render()
+}
+
 load()
 render()
+Async:interval(TICK_MIN * 60000, tick)
