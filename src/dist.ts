@@ -19,6 +19,8 @@ export type DistSettings = {
 	username: string;
 	pageName: string;
 	reportTo: string;
+	/** 配布しているリポジトリの URL（例: https://github.com/you/fork）。ウィジェットはこの下を指す URL だけをリンクにする */
+	sourceUrl: string;
 };
 
 export function distUrls(sourceUrl: string, host: string) {
@@ -55,6 +57,7 @@ export function customizeWidget(source: string, s: DistSettings): string {
 	set('PAGE_USERNAME', s.username);
 	set('PAGE_NAME', s.pageName);
 	set('FALLBACK_REPORT_TO', s.reportTo);
+	set('SOURCE_URL', s.sourceUrl);
 	return out;
 }
 

@@ -57,6 +57,15 @@ export const failureLabel = (f: { name: string; host: string | null }) => (f.hos
 const timeLabel = new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 export const formatTime = (ms: number) => timeLabel.format(ms);
 
+/**
+ * Issue の本文に、サーバーから返ってきた文字列（エラーやバージョンなど）を入れるときに使う。
+ * コード表示にして、@メンション（通知が飛ぶ）やリンクとして読まれないようにする。表のセルにも使える
+ */
+export function mdCode(text: string): string {
+	const t = text.replace(/`/g, "'").replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim();
+	return t ? `\`${t}\`` : '-';
+}
+
 /** status.json を読む。無い・壊れているときは空 */
 export function parseStatus(text: string | null): Status {
 	const empty: Status = { failures: [], issue: null, compat: [] };
@@ -154,7 +163,7 @@ function issueBody(stopped: readonly Failure[], runsUrl: string | null): string 
 		'',
 		'| サーバー | 止まり始めた日時 | 止まり始めたときのエラー |',
 		'|---|---|---|',
-		...stopped.map(f => `| ${cell(failureLabel(f))} | ${formatTime(f.since)} | ${cell(f.error)} |`),
+		...stopped.map(f => `| ${cell(failureLabel(f))} | ${formatTime(f.since)} | ${mdCode(f.error)} |`),
 		'',
 		runsUrl ? `最新のエラーは [Actions の実行結果](${runsUrl}) で確認できます。` : '最新のエラーは Actions の実行結果で確認できます。',
 		'すべてのサーバーの更新が直ると、この Issue は自動で閉じます。直る前にこの Issue を閉じた場合、ここに並んでいるサーバーについては知らせ直しません。',

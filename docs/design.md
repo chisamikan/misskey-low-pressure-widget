@@ -70,11 +70,11 @@ Bot アカウントは使わない（Misskey.io での Bot 凍結を避けるた
 }
 ```
 
-`sourceUrl` は format 1 に後から追加した任意項目。更新スクリプトが GitHub Actions の `GITHUB_SERVER_URL` と `GITHUB_REPOSITORY` から作るので、フォーク版では自動でフォーク先の URL になる。ウィジェットは ℹ️ の「ソースコード」に使い、無ければ widget.is の `SOURCE_URL` を使う。
+`sourceUrl` は format 1 に後から追加した任意項目。更新スクリプトが GitHub Actions の `GITHUB_SERVER_URL` と `GITHUB_REPOSITORY` から作るので、フォーク版では自動でフォーク先の URL になる。v1.13.0 までのウィジェットは ℹ️ の「ソースコード」に使う。v1.14.0 からのウィジェットは使わず、widget.is の `SOURCE_URL`（`widget` ブランチの widget.is では、更新スクリプトがフォーク先の URL に書き換える）を使う。古いウィジェットのために載せ続ける。
 
-`readmeUrl` と `widgetUrl` は format 1 に後から追加した任意項目。`widget` ブランチにそのサーバーのフォルダがあるとき（`DIST_DIR` が設定されていて、本家の1台目のサーバーではないとき）だけ、そのフォルダの README と設定済み widget.is を指す。同じホストの2つ目以降のサーバーも、番号の小さいほうのフォルダを指す。ウィジェットは ❓ ヘルプの README へのリンクと、新しいバージョンの案内にある widget.is へのリンクに使い、無ければ `<sourceUrl>/blob/HEAD/README.md` と `<sourceUrl>/blob/HEAD/widget/widget.is` を使う。
+`readmeUrl` と `widgetUrl` は format 1 に後から追加した任意項目。`widget` ブランチにそのサーバーのフォルダがあるとき（`DIST_DIR` が設定されていて、本家の1台目のサーバーではないとき）だけ、そのフォルダの README と設定済み widget.is を指す。同じホストの2つ目以降のサーバーも、番号の小さいほうのフォルダを指す。ウィジェットは ❓ ヘルプの README へのリンクと、新しいバージョンの案内にある widget.is へのリンクに使い、無ければ `<SOURCE_URL>/blob/HEAD/README.md` と `<SOURCE_URL>/blob/HEAD/widget/widget.is` を使う。
 
-`widgetVersion` は format 1 に後から追加した任意項目。更新スクリプトがリポジトリの `widget/widget.is` から `WIDGET_VERSION` を読んで載せる。ウィジェットは自分のバージョンがこれより古いと、更新を案内する。案内には `<sourceUrl>/blob/HEAD/CHANGELOG.md` への「変更点」のリンクを添える（データの項目は足さない。フォーク版はフォーク元の CHANGELOG を取り込むので中身は同じ）。
+`widgetVersion` は format 1 に後から追加した任意項目。更新スクリプトがリポジトリの `widget/widget.is` から `WIDGET_VERSION` を読んで載せる。ウィジェットは自分のバージョンがこれより古いと、更新を案内する。案内には `<SOURCE_URL>/blob/HEAD/CHANGELOG.md` への「変更点」のリンクを添える（データの項目は足さない。フォーク版はフォーク元の CHANGELOG を取り込むので中身は同じ）。
 
 `weather` は format 1 に後から追加した任意項目。無いデータでもウィジェットは天気を出さずに動く。各文字は WMO 天気コードのカテゴリ：
 
@@ -101,3 +101,18 @@ Bot アカウントは使わない（Misskey.io での Bot 凍結を避けるた
 | `-` | データなし |
 
 ウィジェットは `floor((now - t0) / 1h)` から72文字を使う。時刻ラベルは `days[floor(i/24)]` と `i % 24` から作るので、閲覧者のタイムゾーンに依存しない。
+
+### ページのデータを信用しすぎない
+
+データのページは、`MISSKEY_TOKEN`（`write:pages`）を持つ人なら誰でも書き換えられる。AiScript App は利用者本人の権限で API を呼べるので、偽の widget.is を貼らせることができれば、利用者のアカウントで何でもできてしまう。そのため v1.14.0 からのウィジェットは、データを次のように確かめてから使う。
+
+| 項目 | 使う条件 | 条件に合わないとき |
+|---|---|---|
+| `generatedAt` | 数値 | データ形式が不正（エラー表示） |
+| `generatedLabel`・`days` | 数字と `/ : ( )`、空白、曜日の漢字だけ（MFM として読まれる文字を含まない） | データ形式が不正（エラー表示） |
+| `widgetVersion` | 数字を `.` でつないだ形 | 更新を案内しない |
+| `reportTo` | `@ユーザー名` か `@ユーザー名@ホスト` の形 | `FALLBACK_REPORT_TO` を使う |
+| `readmeUrl` | `SOURCE_URL/` で始まり、URL に使う文字だけ | `<SOURCE_URL>/blob/HEAD/README.md` を使う |
+| `widgetUrl` | 同上 | 項目が無ければ `<SOURCE_URL>/blob/HEAD/widget/widget.is`。項目があって条件に合わなければリンクを出さない |
+
+`generatedLabel` と `days` の書き方（`Intl.DateTimeFormat`）を変えるときは、ウィジェットの `LABEL_CHARS` と `test/payload.test.ts` も合わせて直す。

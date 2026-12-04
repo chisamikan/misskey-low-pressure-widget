@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nextFailures, parseStatus, planIssue, serializeStatus, type Failure, type Status } from '../src/status.ts';
+import { mdCode, nextFailures, parseStatus, planIssue, serializeStatus, type Failure, type Status } from '../src/status.ts';
 
 const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 11, 1, 12, 11); // 12/1 21:11（日本時間）
@@ -49,7 +49,7 @@ test('planIssue: 24時間たつまでは何もしない。たったら停止中�
 	const { action, listed } = planIssue(status, T0 + 24 * HOUR, 'https://github.com/me/repo/actions/workflows/update.yml');
 	assert.equal(action?.kind, 'create');
 	assert.deepEqual(listed, ['MISSKEY_URL_2 b.example']);
-	assert.match(action!.kind === 'create' ? action.body : '', /\| b\.example（MISSKEY_URL_2） \| 12\/1 21:11 \| HTTP 401 \|/);
+	assert.match(action!.kind === 'create' ? action.body : '', /\| b\.example（MISSKEY_URL_2） \| 12\/1 21:11 \| `HTTP 401` \|/);
 	assert.doesNotMatch(action!.kind === 'create' ? action.body : '', /c\.example/);
 });
 
@@ -84,4 +84,11 @@ test('planIssue: 手で閉じられた Issue に並んでいたサーバーは�
 	const { action, listed } = planIssue({ failures: [fail('MISSKEY_URL_2', 'b.example', T0, true), fail('MISSKEY_URL_3', 'c.example', T0)], issue: null }, now, null);
 	assert.equal(action?.kind, 'create');
 	assert.deepEqual(listed, ['MISSKEY_URL_2 b.example', 'MISSKEY_URL_3 c.example']);
+});
+
+test('mdCode: サーバーから来た文字列を、メンションやリンクとして読まれないコード表示にする', () => {
+	assert.equal(mdCode('HTTP 503 @someone [x](https://evil.example)'), '`HTTP 503 @someone [x](https://evil.example)`');
+	assert.equal(mdCode('a`@b`c'), "`a'@b'c`"); // ` でコード表示を抜け出せない
+	assert.equal(mdCode('a |\n b'), '`a \\| b`'); // 表を壊さない
+	assert.equal(mdCode('  '), '-');
 });

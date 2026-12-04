@@ -63,6 +63,19 @@ test('buildPayload: widgetVersion と各 URL を載せる', () => {
 	assert.equal(p.widgetUrl, 'https://w');
 });
 
+test('buildPayload: generatedLabel と days は、ウィジェットが受け付ける文字だけでできている', () => {
+	// ウィジェットの LABEL_CHARS と同じ。Node の日付の書き方が変わってここが落ちたら、データを書き込む前に気づける
+	const allowed = /^[0-9/:() 日月火水木金土]+$/;
+	const start = Date.parse('2026-11-29T15:00:00Z');
+	const times = Array.from({ length: 24 * 14 }, (_, i) => start + i * 3_600_000);
+	const s = [{ code: '13', times, pressures: times.map(() => 1013), weatherCodes: times.map(() => 0) }];
+	const meta = { reportTo: null, widgetVersion: null, sourceUrl: null, readmeUrl: null, widgetUrl: null };
+	for (let d = 1; d <= 7; d++) { // 曜日をひと回り
+		const p = buildPayload(s, Date.parse(`2026-12-0${d}T09:05:00Z`), meta);
+		for (const label of [p.generatedLabel, ...p.days]) assert.match(label, allowed);
+	}
+});
+
 test('weatherChar: WMO コードのカテゴリ分け', () => {
 	const codes = [0, 1, 2, 3, 45, 51, 61, 80, 71, 85, 95, 99, null];
 	assert.equal(codes.map(weatherChar).join(''), 'cppofrrrsstt-');

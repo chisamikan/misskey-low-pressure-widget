@@ -220,7 +220,7 @@ function writeDist(dir: string, status: Status, now: number) {
 		const username = usernames.get(index);
 		if (username != null) {
 			if (widgetSource == null) throw new Error('widget/widget.is を読めないため、配布用ファイルを作れません');
-			const settings = { host, username, pageName: s.pageName, reportTo: s.reportTo };
+			const settings = { host, username, pageName: s.pageName, reportTo: s.reportTo, sourceUrl: sourceUrl! };
 			files.push(
 				[`${host}/widget/widget.is`, customizeWidget(widgetSource, settings)],
 				[`${host}/README.md`, serverReadme(readme, settings)],

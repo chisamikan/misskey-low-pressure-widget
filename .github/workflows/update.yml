@@ -22,6 +22,11 @@ permissions:
   actions: write # 次回の予約と、60日停止対策の再有効化に使う
   issues: write # 更新が止まっているサーバーと、使っている API の変化を Issue で知らせるのに使う（Issues がオフなら何もしない）
 
+# 安全のための決まり：
+# - run: の中には ${{ }} で値を直接埋め込まない（ブランチ名などがシェルのコマンドとして読まれないよう、
+#   GITHUB_REPOSITORY などの環境変数で受け取る）
+# - 外部の Action はコミットの SHA で固定する（タグを書き換えられても中身が変わらないように）。
+#   新しい版は Dependabot（.github/dependabot.yml）が本家にプルリクエストで知らせる
 env:
   WAIT_MINUTES: 55
 
@@ -38,7 +43,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          created=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}" -q .created_at)
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" -q .created_at)
           rest=$(( $(date -d "$created" +%s) + WAIT_MINUTES * 60 - $(date +%s) ))
           if [ "$rest" -gt 0 ]; then
             echo "::warning::Environment hourly-wait の待機タイマーが効いていません。${rest}秒 sleep します"
@@ -57,10 +62,10 @@ jobs:
     steps:
       # 連鎖の実行は約1時間前に予約した時点のコミットに固定されるため、ブランチの最新を取り直す
       # （取り直さないと、予約後にリリースした新しい widget.is がデータに載るのが1時間遅れる）
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.ref }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
 
@@ -171,8 +176,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$(date -u +%d)" = "01" ]; then
-            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/update.yml/enable"
-            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/sync-upstream.yml/enable"
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/update.yml/enable"
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/sync-upstream.yml/enable"
             echo "ワークフローを再有効化しました"
           fi
 
@@ -182,11 +187,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          others=$(gh run list --repo "${{ github.repository }}" --workflow update.yml --limit 20 \
+          others=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow update.yml --limit 20 \
             --json databaseId,status \
-            -q '[.[] | select(.databaseId != ${{ github.run_id }} and .status != "completed")] | length')
+            -q '[.[] | select(.databaseId != '"$GITHUB_RUN_ID"' and .status != "completed")] | length')
           if [ "$others" = "0" ]; then
-            gh workflow run update.yml --repo "${{ github.repository }}" --ref "${{ github.ref_name }}" -f wait=true
+            gh workflow run update.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f wait=true
             echo "次回の実行を予約しました（約 ${WAIT_MINUTES} 分後）"
           else
             echo "ほかに待機中・実行中の run があるため予約しません"

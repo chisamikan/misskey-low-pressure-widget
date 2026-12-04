@@ -1,0 +1,8 @@
+# ワークフローで SHA に固定している Action（actions/checkout など）の新しい版を、プルリクエストで知らせる。
+# フォークしたリポジトリでは Dependabot は既定で動かないので、本家でだけ届く
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

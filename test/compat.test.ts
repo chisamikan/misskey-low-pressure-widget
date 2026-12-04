@@ -210,7 +210,7 @@ test('checkCompat: 使っている部分が変わったら Issue を立て、変
 	assert.equal(calls.issues.length, 1);
 	assert.equal(calls.issues[0].title, 'b.example でウィジェットが使っている API が変わりました');
 	assert.match(calls.issues[0].body, /`misskey 2026\.7\.0` → `misskey 2026\.8\.0`/);
-	assert.match(calls.issues[0].body, /\| `users\/show` \| あり \| なし \|/);
+	assert.match(calls.issues[0].body, /\| `users\/show` \| `あり` \| `なし` \|/);
 	assert.match(calls.issues[0].body, /ウィジェット（`widget\/widget\.is`）が使っている/);
 	assert.equal(rec.version, 'misskey 2026.8.0');
 	assert.equal(rec.apis!['users/show'], 'なし');

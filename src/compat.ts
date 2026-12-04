@@ -11,7 +11,7 @@
 //    変えたら、USED も合わせて直すこと。呼んでいる API の名前だけは test/compat.test.ts が突き合わせるが、
 //    送る値と読む返り値はテストで拾えない。
 
-import type { CompatRecord } from './status.ts';
+import { mdCode, type CompatRecord } from './status.ts';
 
 /**
  * 使っている部分。API の名前 → 使い方。
@@ -221,7 +221,6 @@ async function failed(s: CompatServer, base: CompatRecord, e: unknown, now: numb
 const FOOTER = '> この Issue は、毎時の更新（`.github/workflows/update.yml`）が自動で作っています（`src/compat.ts`）。';
 
 function changedIssue(s: CompatServer, before: string | null, after: string, changes: ReturnType<typeof diffUsed>): CompatIssue {
-	const cell = (t: string) => t.replace(/\s+/g, ' ').replace(/\|/g, '\\|');
 	const users = [...new Set(changes.map(c => USED[c.key.split(' ')[0]]?.by))]
 		.map(by => (by === 'widget' ? 'ウィジェット（`widget/widget.is`）' : '更新スクリプト（`src/misskey.ts`）'))
 		.join('と');
@@ -230,11 +229,11 @@ function changedIssue(s: CompatServer, before: string | null, after: string, cha
 		body: [
 			`${s.label} がバージョンアップし、${users}が使っている API の仕様が変わりました。`,
 			'',
-			`- バージョン: \`${before ?? '?'}\` → \`${after}\``,
+			`- バージョン: ${mdCode(before ?? '?')} → ${mdCode(after)}`,
 			'',
 			'| 項目 | 前 | 後 |',
 			'|---|---|---|',
-			...changes.map(c => `| \`${cell(c.key)}\` | ${cell(c.before)} | ${cell(c.after)} |`),
+			...changes.map(c => `| ${mdCode(c.key)} | ${mdCode(c.before)} | ${mdCode(c.after)} |`),
 			'',
 			'このサーバーでウィジェットが動くか確かめて、必要なら直してください（直し方の決まりは `docs/design.md` の「サーバーごとの違いの吸収」）。',
 			'確かめ終わったら、この Issue を手で閉じてください。自動では閉じません。同じ変更について知らせ直すこともありません。',
@@ -254,7 +253,7 @@ function failedIssue(s: CompatServer, rec: CompatRecord): CompatIssue {
 			'このサーバーでは、ウィジェットが使っている API の変化を見張れていません。データの更新には影響しません。',
 			'',
 			`- 確かめられなくなった日時: ${since}`,
-			`- そのときのエラー: ${rec.error.replace(/\s+/g, ' ')}`,
+			`- そのときのエラー: ${mdCode(rec.error)}`,
 			'',
 			'サーバーがこれらを公開していない場合は、見張りはできません。この Issue を閉じてかまいません。',
 			'この Issue は自動では閉じません。一度確かめられるようになってから、また確かめられなくなったときは、改めて知らせます。',

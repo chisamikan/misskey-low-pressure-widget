@@ -10,11 +10,12 @@ let PAGE_USERNAME = "chisamikan"
 let PAGE_NAME = "low-pressure-data"
 // ページが読めないときの報告先（例: "@you" や "@you@misskey.io"）。空なら報告ボタンを出さない
 let FALLBACK_REPORT_TO = "@chisamikan@misskey.io"
+// このウィジェットを配っているリポジトリ。データに載った README や widget.is の URL は、ここの下を指すものだけを使う
+let SOURCE_URL = "https://github.com/chisamikan/misskey-low-pressure-widget"
 // =====================================================================
 
-let WIDGET_VERSION = "1.13.0"
+let WIDGET_VERSION = "1.14.0"
 let AUTHOR_ACCOUNT = "@chisamikan@misskey.io" // 作者のアカウント（フォークしても書き換えない）
-let SOURCE_URL = "https://github.com/chisamikan/misskey-low-pressure-widget"
 let FORMAT_VERSION = 1
 let HOUR = 3600000
 let RANGE_HOURS = 72
@@ -90,6 +91,38 @@ var reportText = ""
 	if lv == 2 { "警戒" } elif lv == 1 { "注意" } elif lv == 0 { "安定" } else { "データなし" }
 }
 
+// ----- ページのデータの検査 -----
+// ページのデータは MFM として表示したり、リンクや報告先に使ったりするので、決まった文字だけでできているものしか使わない
+// （データのページを書き換えられても、偽のリンクや文を表示できないようにする）
+let DIGITS = "0123456789"
+let ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+let LABEL_CHARS = `{DIGITS}/:() 日月火水木金土` // generatedLabel（例: 12/1 18:05）と days（例: 12/1(火)）
+let URL_CHARS = `{ALPHA}{DIGITS}-._~/:%`
+let USERNAME_CHARS = `{ALPHA}{DIGITS}_`
+let HOST_CHARS = `{ALPHA}{DIGITS}-.:`
+
+// s が空でない文字列で、chars に含まれる文字だけでできていれば true
+@onlyChars(s, chars) {
+	if Core:type(s) != "str" || s.len == 0 { return false }
+	var ok = true
+	each let c, s.to_arr() { if !chars.incl(c) { ok = false } }
+	ok
+}
+@isLabel(s) { onlyChars(s, LABEL_CHARS) }
+// "1.14.0" のような、数字を . でつないだ形
+@isVersion(s) { onlyChars(s, `{DIGITS}.`) && s.split(".").filter(@(p) { p == "" }).len == 0 }
+// "@user" か "@user@host" の形
+@isAcct(s) {
+	if !onlyChars(s, `@{USERNAME_CHARS}{HOST_CHARS}`) || s.slice(0, 1) != "@" { return false }
+	let parts = s.slice(1, s.len).split("@")
+	parts.len <= 2 && onlyChars(parts[0], USERNAME_CHARS) && (parts.len == 1 || onlyChars(parts[1], HOST_CHARS))
+}
+// SOURCE_URL の下を指す URL
+@isOwnUrl(s) {
+	let prefix = `{SOURCE_URL}/`
+	onlyChars(s, URL_CHARS) && s.len > prefix.len && s.slice(0, prefix.len) == prefix
+}
+
 // ----- データ読み込み -----
 @load() {
 	data = null
@@ -124,12 +157,17 @@ var reportText = ""
 		errDetail = "必須項目 (t0 / days / points) が不足しています"
 		return null
 	}
+	if Core:type(d.generatedAt) != "num" || !isLabel(d.generatedLabel) || d.days.filter(@(x) { !isLabel(x) }).len > 0 {
+		errKind = "format"
+		errDetail = "日時の項目 (generatedAt / generatedLabel / days) が不正です"
+		return null
+	}
 	data = d
 }
 
 // ----- 報告 -----
 @reportTarget() {
-	if data != null && Core:type(data.reportTo) == "str" && data.reportTo != "" { data.reportTo }
+	if data != null && isAcct(data.reportTo) { data.reportTo }
 	else { FALLBACK_REPORT_TO }
 }
 
@@ -157,7 +195,7 @@ var reportText = ""
 
 // データに載っている最新版（更新スクリプトが widget/widget.is から読む）より古ければ、その版を返す
 @newerVersion() {
-	if data != null && Core:type(data.widgetVersion) == "str" && versionLess(WIDGET_VERSION, data.widgetVersion) {
+	if data != null && isVersion(data.widgetVersion) && versionLess(WIDGET_VERSION, data.widgetVersion) {
 		data.widgetVersion
 	} else { null }
 }
@@ -413,23 +451,21 @@ var reportText = ""
 	] })]
 }
 
-// ソースコードの URL。データに載っていればそれ（フォーク版ならフォーク先）、無ければ SOURCE_URL
-@sourceUrl() {
-	if data != null && Core:type(data.sourceUrl) == "str" && data.sourceUrl != "" { data.sourceUrl }
-	else { SOURCE_URL }
-}
-
 // ❓ の README と、更新案内の widget.is の URL。フォーク版ではそのサーバー用のもの（widget ブランチ）がデータに載る
-// 無ければソースコードの既定ブランチのもの（blob/HEAD は既定ブランチを指す）
+// 無ければ SOURCE_URL の既定ブランチのもの（blob/HEAD は既定ブランチを指す）。
+// データに載った URL は、SOURCE_URL の下を指すものだけを使う（データのページを書き換えられても、偽の widget.is に案内しないため）
 @readmeUrl() {
-	if data != null && Core:type(data.readmeUrl) == "str" && data.readmeUrl != "" { data.readmeUrl }
-	else { `{sourceUrl()}/blob/HEAD/README.md` }
+	if data != null && isOwnUrl(data.readmeUrl) { data.readmeUrl }
+	else { `{SOURCE_URL}/blob/HEAD/README.md` }
 }
 // 変更点の記録。フォーク版ではフォーク先のもの（フォーク元の更新を取り込むので中身は同じ）
-@changelogUrl() { `{sourceUrl()}/blob/HEAD/CHANGELOG.md` }
+@changelogUrl() { `{SOURCE_URL}/blob/HEAD/CHANGELOG.md` }
+// データに載っているのに SOURCE_URL の下を指していなければ null（リンクを出さない）
 @widgetUrl() {
-	if data != null && Core:type(data.widgetUrl) == "str" && data.widgetUrl != "" { data.widgetUrl }
-	else { `{sourceUrl()}/blob/HEAD/widget/widget.is` }
+	let u = if data != null { data.widgetUrl } else { null }
+	if u == null || u == "" { `{SOURCE_URL}/blob/HEAD/widget/widget.is` }
+	elif isOwnUrl(u) { u }
+	else { null }
 }
 
 // ❓ で開くヘルプ。MkDialog は本文を MFM で描くので、URL やメンションはリンクになる
@@ -466,7 +502,7 @@ var reportText = ""
 	Mk:dialog("気圧変動つらあじウィジェット", lines.concat([
 		"気象データ: Open-Meteo.com (CC BY 4.0)",
 		"ライセンス: MIT",
-		`ソースコード: {sourceUrl()}`,
+		`ソースコード: {SOURCE_URL}`,
 	]).join(Str:lf), "info")
 }
 
@@ -474,7 +510,9 @@ var reportText = ""
 	var parts = []
 	let newer = newerVersion()
 	if newer != null {
-		parts.push(Ui:C:mfm({ text: `🆕 新しいバージョン v{newer} があります。[widget.is]({widgetUrl()}) の中身をウィジェットに貼り直してください。[変更点]({changelogUrl()})` }))
+		let wUrl = widgetUrl()
+		let how = if wUrl != null { `[widget.is]({wUrl}) の中身をウィジェットに貼り直してください。` } else { "このウィジェットを配っている運用者の案内を確認してください。" }
+		parts.push(Ui:C:mfm({ text: `🆕 新しいバージョン v{newer} があります。{how}[変更点]({changelogUrl()})` }))
 	}
 	if errKind != null { parts = parts.concat(errorView()) }
 	elif pref != null && data != null { parts = parts.concat(forecastView()) }

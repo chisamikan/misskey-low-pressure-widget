@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { customizeWidget, distOwners, distUrls, indexReadme, serverReadme, setStoppedNotice } from '../src/dist.ts';
 import { readWidgetVersion } from '../src/payload.ts';
 
-const settings = { host: 'misskey.example', username: 'op', pageName: 'my-data', reportTo: '@op@misskey.example' };
+const settings = { host: 'misskey.example', username: 'op', pageName: 'my-data', reportTo: '@op@misskey.example', sourceUrl: 'https://github.com/op/fork' };
 const widget = readFileSync(new URL('../widget/widget.is', import.meta.url), 'utf8');
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 
@@ -59,17 +59,18 @@ test('setStoppedNotice: 見出しの下に表示し、消すと元に戻る', ()
 	assert.equal(setStoppedNotice(base, null), base);
 });
 
-test('customizeWidget: 実際の widget.is の設定3行だけを書き換える', () => {
+test('customizeWidget: 実際の widget.is の設定4行だけを書き換える', () => {
 	const out = customizeWidget(widget, settings);
 	assert.match(out, /^let PAGE_USERNAME = "op"$/m);
 	assert.match(out, /^let PAGE_NAME = "my-data"$/m);
 	assert.match(out, /^let FALLBACK_REPORT_TO = "@op@misskey.example"$/m);
+	assert.match(out, /^let SOURCE_URL = "https:\/\/github.com\/op\/fork"$/m);
 	assert.match(out, /^\/\/ ===== 設定（misskey.example 用に自動で設定済み。書き換え不要） =====$/m);
 	assert.equal(readWidgetVersion(out), readWidgetVersion(widget));
-	// 書き換えたのは4行だけ
+	// 書き換えたのは見出しと設定4行の5行だけ
 	const a = widget.split('\n'), b = out.split('\n');
 	assert.equal(a.length, b.length);
-	assert.equal(a.filter((l, i) => l !== b[i]).length, 4);
+	assert.equal(a.filter((l, i) => l !== b[i]).length, 5);
 });
 
 test('customizeWidget: 文字列を壊す値や、設定の行が無いときは失敗する', () => {
