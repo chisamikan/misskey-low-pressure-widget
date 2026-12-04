@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { customizeWidget, distOwners, distUrls, indexReadme, serverReadme, setStoppedNotice } from '../src/dist.ts';
+import { acctLink, currentServerNames, customizeWidget, distOwners, distUrls, indexReadme, safeServerName, serverReadme, setServerList, setStoppedNotice } from '../src/dist.ts';
 import { readWidgetVersion } from '../src/payload.ts';
 
 const settings = { host: 'misskey.example', username: 'op', pageName: 'my-data', reportTo: '@op@misskey.example', sourceUrl: 'https://github.com/op/fork' };
@@ -86,10 +86,57 @@ test('serverReadme: 実際の README の差し替え部分をそのサーバー�
 	assert.match(out, /@op@misskey\.example/);
 	assert.match(out, /\(widget\/widget\.is\)/);
 	// 差し替え以外の部分（表示の見かたなど）は残す
+	assert.match(out, /### アップデート方法/);
 	assert.match(out, /### 表示の見かた/);
 	assert.match(out, /## ライセンス・クレジット/);
 });
 
+test('serverReadme: Issue の案内は運用者のリポジトリを指し、Issues がオフなら載せない', () => {
+	const on = serverReadme(readme, { ...settings, issuesUrl: 'https://github.com/op/fork/issues' });
+	assert.match(on, /\[Issue\]\(https:\/\/github\.com\/op\/fork\/issues\)/);
+	assert.doesNotMatch(on, /chisamikan\/misskey-low-pressure-widget\/issues/);
+	const off = serverReadme(readme, { ...settings, issuesUrl: null });
+	assert.doesNotMatch(off, /\/issues/);
+	assert.match(off, /送れる文字数や回数には制限があります/);
+	// 直接DMする先は運用者のアカウントで、作者のアカウントは出さない
+	for (const out of [on, off]) {
+		assert.match(out, /\[@op@misskey\.example\]\(https:\/\/misskey\.example\/@op\) に直接DMしてください/);
+		assert.doesNotMatch(out, /@chisamikan@misskey\.io\]/);
+	}
+});
+
+test('acctLink: @user@host をプロフィールへのリンクにし、形が違えばそのまま返す', () => {
+	assert.equal(acctLink('@op@misskey.example'), '[@op@misskey.example](https://misskey.example/@op)');
+	assert.equal(acctLink('@op'), '@op');
+	assert.equal(acctLink('@op@evil.example/x'), '@op@evil.example/x');
+});
+
 test('serverReadme: 印が無いときは失敗する', () => {
 	assert.throws(() => serverReadme('# README', settings));
+});
+
+test('setServerList: 実際の README の一覧を、字下げをそろえて書き換え、前後は変えない', () => {
+	const items = [
+		{ name: 'Misskey.io', url: 'widget/widget.is' },
+		{ name: 'まっちゃすきー。', url: 'https://github.com/x/y/blob/widget/mattyaski.co/widget/widget.is' },
+	];
+	const out = setServerList(readme, items);
+	assert.match(out, /<!-- servers -->\n {3}- \[Misskey\.io\]\(widget\/widget\.is\)\n {3}- \[まっちゃすきー。\]\(https:\/\/github\.com\/x\/y\/blob\/widget\/mattyaski\.co\/widget\/widget\.is\)\n {3}<!-- \/servers -->/);
+	// 一覧の外は変えない
+	const outside = (s: string) => s.replace(/<!-- servers -->[\s\S]*?<!-- \/servers -->/, '');
+	assert.equal(outside(out), outside(readme));
+	// 同じ一覧なら何も変わらない
+	assert.equal(setServerList(out, items), out);
+	// 読み直すと同じ名前が取れる
+	assert.deepEqual([...currentServerNames(out)], items.map(i => [i.url, i.name]));
+});
+
+test('setServerList: 印が無いときは失敗する', () => {
+	assert.throws(() => setServerList('# README', []));
+});
+
+test('safeServerName: Markdown や HTML として読まれる文字と改行を除き、長すぎる名前は切る', () => {
+	assert.equal(safeServerName('まっちゃすきー。'), 'まっちゃすきー。');
+	assert.equal(safeServerName('a](https://evil.example)<img>\n*b*'), 'ahttps://evil.exampleimgb');
+	assert.equal(safeServerName('x'.repeat(80)).length, 50);
 });

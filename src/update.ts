@@ -17,11 +17,11 @@
 import { readPageText, upsertPage } from './misskey.ts';
 import { fetchPressures } from './openmeteo.ts';
 import { buildPayload, readWidgetVersion, type Series } from './payload.ts';
-import { customizeWidget, distOwners, distUrls, indexReadme, serverReadme, setStoppedNotice, UPSTREAM_REPO } from './dist.ts';
+import { currentServerNames, customizeWidget, distOwners, distUrls, indexReadme, safeServerName, serverReadme, setServerList, setStoppedNotice, UPSTREAM_REPO } from './dist.ts';
 import { readServers, type Server } from './servers.ts';
 import { failureKey, formatTime, isStopped, nextFailures, parseStatus, planIssue, serializeStatus, STATUS_FILE, type Status } from './status.ts';
-import { commentIssue, createIssue, GitHubError, issueIsOpen, updateIssue, type Repo } from './github.ts';
-import { checkCompat, fetchSpec, fetchVersion, type CompatIssue } from './compat.ts';
+import { commentIssue, createIssue, GitHubError, hasIssues, issueIsOpen, readFile, updateIssue, writeFile, type Repo } from './github.ts';
+import { checkCompat, fetchNodeName, fetchSpec, fetchVersion, type CompatIssue } from './compat.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -103,7 +103,8 @@ if (distDir) {
 			log: m => console.log(m),
 			warn: m => console.warn(`::warning::${m}`),
 		});
-		writeDist(distDir, status, now);
+		const listed = writeDist(distDir, status, now, await issuesUrl());
+		if (isUpstream) await updateServerList(listed);
 	} catch (e) {
 		failures.push(`配布用ファイル: ${e instanceof Error ? e.message : e}`);
 		console.error(`::error::配布用ファイルを作れませんでした: ${e}`);
@@ -205,7 +206,19 @@ async function notifyCompat(issue: CompatIssue): Promise<boolean> {
  * DIST_DIR を、配布用ファイルと status.json だけが入った状態にする。
  * どちらも無ければ空にする（ワークフローが widget ブランチを消す）
  */
-function writeDist(dir: string, status: Status, now: number) {
+/** サーバー用の README で「不具合・要望」の代わりに案内する、このリポジトリの Issue の URL。Issues がオフか、確かめられなければ null */
+async function issuesUrl(): Promise<string | null> {
+	const repo = issueRepo();
+	if (!repo || !sourceUrl) return null;
+	try {
+		return (await hasIssues(repo)) ? `${sourceUrl}/issues` : null;
+	} catch (e) {
+		console.warn(`::warning::Issues がオンか確かめられませんでした（README に Issue の案内を載せません）: ${e}`);
+		return null;
+	}
+}
+
+function writeDist(dir: string, status: Status, now: number, issues: string | null) {
 	const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 	const license = readFileSync(new URL('../LICENSE', import.meta.url), 'utf8');
 	const files: [string, string][] = [];
@@ -220,7 +233,7 @@ function writeDist(dir: string, status: Status, now: number) {
 		const username = usernames.get(index);
 		if (username != null) {
 			if (widgetSource == null) throw new Error('widget/widget.is を読めないため、配布用ファイルを作れません');
-			const settings = { host, username, pageName: s.pageName, reportTo: s.reportTo, sourceUrl: sourceUrl! };
+			const settings = { host, username, pageName: s.pageName, reportTo: s.reportTo, sourceUrl: sourceUrl!, issuesUrl: issues };
 			files.push(
 				[`${host}/widget/widget.is`, customizeWidget(widgetSource, settings)],
 				[`${host}/README.md`, serverReadme(readme, settings)],
@@ -253,5 +266,43 @@ function writeDist(dir: string, status: Status, now: number) {
 	}
 	console.log(listed.length > 0 ? `配布用ファイルを作りました（${listed.join(', ')}）: ${dir}` : '配布するサーバーはありません');
 	if (stopped.size > 0) console.warn(`::warning::更新が止まっているサーバー: ${[...stopped].map(([h, t]) => `${h}（${t} から）`).join(', ')}`);
+	return listed;
+}
+
+/**
+ * 本家の README の「セットアップ」に並べるサーバーの一覧を作り直し、変わっていれば main の README.md を
+ * GitHub の API で書き換える（ワークフローのファイルを変えずに済むように。GITHUB_TOKEN のコミットはワークフローを起こさない）。1台目（misskey.io）は main の widget.is、ほかは widget ブランチのものを指す。
+ * 並びは設定の番号順。名前は各サーバーの nodeinfo から取り、取れなければ前回の名前（それも無ければホスト名）を使う。
+ * 失敗しても、データの更新は失敗にしない
+ */
+async function updateServerList(listed: readonly string[]) {
+	const repo = issueRepo();
+	if (!repo || process.env.GITHUB_REF_NAME !== 'main') return;
+	try {
+		// 手元のファイルでなく main の今の README を下地にする（チェックアウトの後に main が進んでいても上書きしないように）
+		const { sha, text: readme } = await readFile(repo, 'README.md', 'main');
+		const previous = currentServerNames(readme);
+		const first = servers.find(s => s.index === 1);
+		const targets = [
+			...(first?.host ? [{ host: first.host, serverUrl: first.url, url: 'widget/widget.is' }] : []),
+			...listed.map(host => ({ host, serverUrl: servers.find(s => s.host === host)!.url, url: distUrls(sourceUrl!, host).widgetUrl })),
+		];
+		const items = await Promise.all(targets.map(async t => {
+			let name: string | null = null;
+			try {
+				name = await fetchNodeName(t.serverUrl);
+			} catch (e) {
+				console.warn(`::warning::${t.host} のサーバー名を取れませんでした（前回の名前を使います）: ${e}`);
+			}
+			name = name == null ? null : safeServerName(name);
+			return { name: name || previous.get(t.url) || t.host, url: t.url };
+		}));
+		const next = setServerList(readme, items);
+		if (next === readme) return;
+		await writeFile(repo, 'README.md', 'main', next, sha, 'README のサーバー一覧を自動で更新');
+		console.log(`main の README のサーバー一覧を書き換えました: ${items.map(i => i.name).join(', ')}`);
+	} catch (e) {
+		console.warn(`::warning::README のサーバー一覧を作れませんでした: ${e}`);
+	}
 }
 

@@ -132,18 +132,28 @@ async function getJson(url: string): Promise<any> {
 	return res.json();
 }
 
-/** nodeinfo のソフト名とバージョン（例: misskey 2026.7.0-io.3j-1cd1657d04） */
-export async function fetchVersion(serverUrl: string): Promise<string> {
+async function fetchNodeinfo(serverUrl: string): Promise<any> {
 	const index = await getJson(new URL('/.well-known/nodeinfo', serverUrl).href);
 	const links: { rel?: string; href?: string }[] = Array.isArray(index?.links) ? index.links : [];
 	const link = links
 		.filter(l => typeof l.href === 'string' && /nodeinfo\.diaspora\.software\/ns\/schema\/2\.\d+$/.test(l.rel ?? ''))
 		.sort((a, b) => (b.rel! > a.rel! ? 1 : -1))[0];
 	if (!link) throw new Error('nodeinfo の場所がわかりません');
-	const info = await getJson(link.href!);
+	return getJson(link.href!);
+}
+
+/** nodeinfo のソフト名とバージョン（例: misskey 2026.7.0-io.3j-1cd1657d04） */
+export async function fetchVersion(serverUrl: string): Promise<string> {
+	const info = await fetchNodeinfo(serverUrl);
 	const { name, version } = info?.software ?? {};
 	if (typeof name !== 'string' || typeof version !== 'string') throw new Error('nodeinfo にソフト名とバージョンがありません');
 	return `${name} ${version}`;
+}
+
+/** nodeinfo のサーバー名（例: Misskey.io）。無ければ null */
+export async function fetchNodeName(serverUrl: string): Promise<string | null> {
+	const name = (await fetchNodeinfo(serverUrl))?.metadata?.nodeName;
+	return typeof name === 'string' && name.trim() !== '' ? name : null;
 }
 
 export async function fetchSpec(serverUrl: string): Promise<unknown> {

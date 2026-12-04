@@ -30,6 +30,22 @@ async function gh<T = unknown>(r: Repo, method: string, path: string, body?: unk
 	return (text ? JSON.parse(text) : null) as T;
 }
 
+/** ブランチにあるテキストファイルの中身と sha（書き換えるときに使う） */
+export async function readFile(r: Repo, path: string, branch: string): Promise<{ sha: string; text: string }> {
+	const f = await gh<{ sha: string; content: string }>(r, 'GET', `/contents/${path}?ref=${encodeURIComponent(branch)}`);
+	return { sha: f.sha, text: Buffer.from(f.content, 'base64').toString('utf8') };
+}
+
+/** ブランチのテキストファイルを書き換えてコミットする。sha は readFile で読んだときのもの（その後に変わっていれば失敗する） */
+export async function writeFile(r: Repo, path: string, branch: string, text: string, sha: string, message: string): Promise<void> {
+	await gh(r, 'PUT', `/contents/${path}`, { message, content: Buffer.from(text, 'utf8').toString('base64'), sha, branch });
+}
+
+/** リポジトリの Issues がオンか */
+export async function hasIssues(r: Repo): Promise<boolean> {
+	return (await gh<{ has_issues: boolean }>(r, 'GET', '')).has_issues === true;
+}
+
 export async function issueIsOpen(r: Repo, number: number): Promise<boolean> {
 	return (await gh<{ state: string }>(r, 'GET', `/issues/${number}`)).state === 'open';
 }

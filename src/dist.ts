@@ -21,6 +21,8 @@ export type DistSettings = {
 	reportTo: string;
 	/** 配布しているリポジトリの URL（例: https://github.com/you/fork）。ウィジェットはこの下を指す URL だけをリンクにする */
 	sourceUrl: string;
+	/** 運用者のリポジトリの Issue の URL。Issues がオフなら null（README に Issue の案内を載せない） */
+	issuesUrl?: string | null;
 };
 
 export function distUrls(sourceUrl: string, host: string) {
@@ -61,6 +63,46 @@ export function customizeWidget(source: string, s: DistSettings): string {
 	return out;
 }
 
+// ----- 本家の README の「セットアップ」に並べるサーバーの一覧 -----
+// <!-- servers --> 〜 <!-- /servers --> の間を、毎時の更新で作り直す（本家だけ。src/update.ts）
+
+const SERVERS_RE = /(<!-- servers -->\n)([\s\S]*?)(\n[ \t]*<!-- \/servers -->)/;
+const SERVER_LINE_RE = /^([ \t]*)- \[(.*)\]\((\S+)\)$/;
+
+export type ServerListItem = { name: string; url: string };
+
+/** サーバーの名前を、リンクの文字として安全な形にする（サーバーの管理者が付けた名前なので、Markdown や HTML として読まれる文字を除く） */
+export function safeServerName(name: string): string {
+	return name.replace(/[\[\]()<>*_`!|\\#~\r\n]/g, '').trim().slice(0, 50);
+}
+
+/** README の一覧に今並んでいる、URL → 名前（サーバー名を取れなかったときに前回の名前を使う） */
+export function currentServerNames(readme: string): Map<string, string> {
+	const names = new Map<string, string>();
+	const block = SERVERS_RE.exec(readme)?.[2] ?? '';
+	for (const line of block.split('\n')) {
+		const m = SERVER_LINE_RE.exec(line);
+		if (m) names.set(m[3], m[2]);
+	}
+	return names;
+}
+
+/** README の一覧を items に書き換える。印が無ければ失敗する */
+export function setServerList(readme: string, items: readonly ServerListItem[]): string {
+	const m = SERVERS_RE.exec(readme);
+	if (!m) throw new Error('README.md に <!-- servers --> 〜 <!-- /servers --> が見つかりません');
+	// 印と同じだけ字下げする（番号付きの手順の中に置いているため）
+	const indent = /^[ \t]*/.exec(m[3].slice(1))![0];
+	const lines = items.map(i => `${indent}- [${safeServerName(i.name)}](${i.url})`);
+	return readme.replace(SERVERS_RE, (_, open, _old, close) => `${open}${lines.join('\n')}${close}`);
+}
+
+/** "@user@host" → プロフィールへのリンク。形が違えばそのまま返す */
+export function acctLink(acct: string): string {
+	const m = /^@([A-Za-z0-9_]+)@([A-Za-z0-9.-]+)$/.exec(acct);
+	return m ? `[${acct}](https://${m[2]}/@${m[1]})` : acct;
+}
+
 /** README.md の <!-- fork:ID --> 〜 <!-- /fork:ID --> の部分を、そのサーバー用の文章に差し替える */
 export function serverReadme(readme: string, s: DistSettings): string {
 	const operator = `@${s.username}@${s.host}`;
@@ -74,7 +116,16 @@ export function serverReadme(readme: string, s: DistSettings): string {
 3. 追加されたウィジェットの設定を開き、コピーした内容を貼り付けて保存する
 4. 最初に設定画面が出るので、住んでいる地域（都道府県）を選ぶ
 
-これで完了です。情報はおよそ1時間ごとに新しくなります。`,
+これで完了です。気象データは約1時間ごとに更新され、画面を開いたままでもウィジェットが自動で読み直します。`,
+		// misskey.io 以外のサーバーへの案内。サーバー用の README では要らないので消す
+		'other-servers': '',
+		// 本家の Issue ではなく、運用者のリポジトリの Issue に案内する（Issues がオフなら案内しない）
+		// 直接DMする先は、ウィジェットの報告先と同じ運用者のアカウント
+		'report-limit': `- **「不具合・要望」が送れない**：いたずらや連投を防ぐため、送れる文字数や回数には制限があります。${
+			s.issuesUrl
+				? `GitHub のアカウントをお持ちの方は、[Issue](${s.issuesUrl}) から送ることもできます。どちらも使えない場合は、`
+				: '送れない場合は、'
+		}${s.host} 版の運用者の Misskey アカウント ${acctLink(s.reportTo)} に直接DMしてください`,
 		report: `- **不具合や要望を送りたい**：ウィジェットの「不具合・要望」を押すと、${s.host} 版の運用者（${s.reportTo}）宛にDMが送れます。ウィジェットのバージョンやデータの更新日等は自動で本文に含まれます。`,
 	};
 	let out = readme;
