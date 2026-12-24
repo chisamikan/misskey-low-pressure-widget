@@ -118,7 +118,7 @@ export function serverReadme(readme: string, s: DistSettings): string {
 **${s.host} のアカウント用です。コピーして貼り付けるだけで使えます。**
 このページは、[気圧変動つらあじウィジェット](https://github.com/${UPSTREAM_REPO}) を ${operator} が ${s.host} 向けに用意したものです。
 
-1. [widget/widget.is](widget/widget.is) を開き、右上のコピーボタン（スマートフォンの場合は…ボタンからCopyをタップ）で中身をまるごとコピーする
+1. [widget/widget.is](widget/widget.is) を開き、右上のコピーボタン（スマートフォンの場合は「…」ボタンから「Copy」をタップ）で中身をまるごとコピーする
 2. Misskey でウィジェットの追加から **AiScript App** を選ぶ
 3. 追加されたウィジェットの設定を開き、コピーした内容を貼り付けて保存する
 4. 最初に設定画面が出るので、住んでいる地域（都道府県）を選ぶ
