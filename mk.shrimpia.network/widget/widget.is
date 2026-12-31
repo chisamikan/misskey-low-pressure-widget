@@ -1,0 +1,659 @@
+/// @ 1.0.0
+// 気圧変動つらあじウィジェット (AiScript App)
+// https://github.com/chisamikan/misskey-low-pressure-widget  (MIT License)
+// 気象データ: Open-Meteo.com (CC BY 4.0)
+
+// ===== 設定（mk.shrimpia.network 用に自動で設定済み。書き換え不要） =====
+// データのページを置いているアカウントのユーザー名（@ なし）
+let PAGE_USERNAME = "chisamikan"
+// データのページの name（更新スクリプトの PAGE_NAME と同じ）
+let PAGE_NAME = "low-pressure-data"
+// ページが読めないときの報告先（例: "@you" や "@you@misskey.io"）。空なら報告ボタンを出さない
+let FALLBACK_REPORT_TO = "@chisamikan@mk.shrimpia.network"
+// このウィジェットを配っているリポジトリ。データに載った README や widget.is の URL は、ここの下を指すものだけを使う
+let SOURCE_URL = "https://github.com/chisamikan/misskey-low-pressure-widget"
+// =====================================================================
+
+let WIDGET_VERSION = "1.16.1"
+let AUTHOR_ACCOUNT = "@chisamikan@misskey.io" // 作者のアカウント（フォークしても書き換えない）
+let FORMAT_VERSION = 1
+let HOUR = 3600000
+let RANGE_HOURS = 72
+let STALE_HOURS = 12
+// 開いたままでも表示が古くならないよう、TICK_MIN 分ごとに描き直し、前の読み込みから RELOAD_MIN 分たっていればデータも読み直す
+let TICK_MIN = 10
+let RELOAD_MIN = 30
+
+let PREFS = [
+	["01", "北海道"], ["02", "青森県"], ["03", "岩手県"], ["04", "宮城県"], ["05", "秋田県"],
+	["06", "山形県"], ["07", "福島県"], ["08", "茨城県"], ["09", "栃木県"], ["10", "群馬県"],
+	["11", "埼玉県"], ["12", "千葉県"], ["13", "東京都"], ["14", "神奈川県"], ["15", "新潟県"],
+	["16", "富山県"], ["17", "石川県"], ["18", "福井県"], ["19", "山梨県"], ["20", "長野県"],
+	["21", "岐阜県"], ["22", "静岡県"], ["23", "愛知県"], ["24", "三重県"], ["25", "滋賀県"],
+	["26", "京都府"], ["27", "大阪府"], ["28", "兵庫県"], ["29", "奈良県"], ["30", "和歌山県"],
+	["31", "鳥取県"], ["32", "島根県"], ["33", "岡山県"], ["34", "広島県"], ["35", "山口県"],
+	["36", "徳島県"], ["37", "香川県"], ["38", "愛媛県"], ["39", "高知県"], ["40", "福岡県"],
+	["41", "佐賀県"], ["42", "長崎県"], ["43", "熊本県"], ["44", "大分県"], ["45", "宮崎県"],
+	["46", "鹿児島県"], ["47", "沖縄県"],
+]
+
+// ----- 保存 -----
+// Mk:save の保存場所は、すべての AiScript App ウィジェット（とボタン・AiScript コンソールのウィジェット）で共用なので、
+// ほかのウィジェットと名前がぶつからないよう、接頭辞を付ける
+let KEY_PREFIX = "lowPressure:"
+@loadSetting(key) {
+	let v = Mk:load(`{KEY_PREFIX}{key}`)
+	if v != null { return v }
+	// v1.16.0 までは接頭辞なしで保存していたので、引き継ぐ。ほかのウィジェットが保存したものかもしれないので、使う側で形を確かめる。
+	// 古いものは、ほかのウィジェットのものかもしれないので消さない
+	let old = Mk:load(key)
+	if old != null { Mk:save(`{KEY_PREFIX}{key}`, old) }
+	old
+}
+@saveSetting(key, v) { Mk:save(`{KEY_PREFIX}{key}`, v) }
+
+// ----- 状態 -----
+var data = null        // ページから読んだデータ
+var errKind = null     // null / "fetch" / "format"
+var errDetail = ""
+var loadedAt = 0       // 最後に読み込んだ時刻（epoch ms）
+var pref = loadSetting("pref")
+if PREFS.filter(@(p) { p[0] == pref }).len == 0 { pref = null } // 地点のコードでなければ未選択にする
+var showName = loadSetting("showName") == true
+var fallingOnly = loadSetting("fallingOnly") == true // 気圧の上昇（↑）を安定として扱う
+var darkMode = loadSetting("darkMode") == true // 表示の対象外のマスを ⬜ でなく ⬛ にする
+var showGrid = loadSetting("showGrid") != false // 3時間ごとのマスの表。既定で表示
+var cvdColors = loadSetting("cvdColors") == true // 色覚の多様性に配慮して、安定を 🟩 でなく 🟦 にする
+var settingsOpen = pref == null
+var reportOpen = false
+var reportText = ""
+
+// ----- 小物 -----
+@pad2(n) { if n < 10 `0{n}` else `{n}` }
+
+@prefName(code) {
+	var found = ""
+	each let p, PREFS { if p[0] == code { found = p[1] } }
+	found
+}
+
+// 状態コード → レベル (0 安定 / 1 注意 / 2 警戒 / -1 データなし)。fallingOnly なら上昇は安定
+@level(c) {
+	if fallingOnly && (c == "1" || c == "3") { 0 }
+	elif c == "1" || c == "2" { 1 }
+	elif c == "3" || c == "4" { 2 }
+	elif c == "0" { 0 }
+	else { -1 }
+}
+// 状態コード → 向き ("↑" / "↓" / "")
+@dir(c) {
+	if c == "1" || c == "3" { "↑" }
+	elif c == "2" || c == "4" { "↓" }
+	else { "" }
+}
+// レベルと向き → 表示する矢印（注意 ↗️↘️ / 警戒 ⬆️⬇️）
+@arrow(lv, d) {
+	if lv <= 0 { "" }
+	elif d == "↑" { if lv == 2 { "⬆️" } else { "↗️" } }
+	elif d == "↓" { if lv == 2 { "⬇️" } else { "↘️" } }
+	else { "" }
+}
+@levelIcon(lv) {
+	// 🟦🟨🟥 は 🟩🟨🟥 より、1型・2型の色覚で見分けやすい（緑と黄・赤が近く見えるため、緑を青に替える）
+	if lv == 2 { "🟥" } elif lv == 1 { "🟨" } elif lv == 0 { if cvdColors "🟦" else "🟩" } elif darkMode { "⬛" } else { "⬜" }
+}
+// 天気カテゴリ（更新スクリプトの weatherChar）→ 絵文字。不明なら空
+@weatherIcon(w) {
+	if w == "c" { "☀️" } elif w == "p" { "🌤️" } elif w == "o" { "☁️" } elif w == "f" { "🌫️" }
+	elif w == "r" { "🌧️" } elif w == "s" { "🌨️" } elif w == "t" { "⛈️" } else { "" }
+}
+@levelText(lv) {
+	if lv == 2 { "警戒" } elif lv == 1 { "注意" } elif lv == 0 { "安定" } else { "データなし" }
+}
+
+// ----- ページのデータの検査 -----
+// ページのデータは MFM として表示したり、リンクや報告先に使ったりするので、決まった文字だけでできているものしか使わない
+// （データのページを書き換えられても、偽のリンクや文を表示できないようにする）
+let DIGITS = "0123456789"
+let ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+let LABEL_CHARS = `{DIGITS}/:() 日月火水木金土` // generatedLabel（例: 12/1 18:05）と days（例: 12/1(火)）
+let URL_CHARS = `{ALPHA}{DIGITS}-._~/:%`
+let USERNAME_CHARS = `{ALPHA}{DIGITS}_`
+let HOST_CHARS = `{ALPHA}{DIGITS}-.:`
+
+// s が空でない文字列で、chars に含まれる文字だけでできていれば true
+@onlyChars(s, chars) {
+	if Core:type(s) != "str" || s.len == 0 { return false }
+	var ok = true
+	each let c, s.to_arr() { if !chars.incl(c) { ok = false } }
+	ok
+}
+@isLabel(s) { onlyChars(s, LABEL_CHARS) }
+// "1.14.0" のような、数字を . でつないだ形
+@isVersion(s) { onlyChars(s, `{DIGITS}.`) && s.split(".").filter(@(p) { p == "" }).len == 0 }
+// "@user" か "@user@host" の形
+@isAcct(s) {
+	if !onlyChars(s, `@{USERNAME_CHARS}{HOST_CHARS}`) || s.slice(0, 1) != "@" { return false }
+	let parts = s.slice(1, s.len).split("@")
+	parts.len <= 2 && onlyChars(parts[0], USERNAME_CHARS) && (parts.len == 1 || onlyChars(parts[1], HOST_CHARS))
+}
+// SOURCE_URL の下を指す URL
+@isOwnUrl(s) {
+	let prefix = `{SOURCE_URL}/`
+	onlyChars(s, URL_CHARS) && s.len > prefix.len && s.slice(0, prefix.len) == prefix
+}
+
+// ----- データ読み込み -----
+@load() {
+	data = null
+	errKind = null
+	errDetail = ""
+	loadedAt = Date:now()
+
+	let res = Mk:api("pages/show", { username: PAGE_USERNAME, name: PAGE_NAME })
+	if Core:type(res) == "error" {
+		errKind = "fetch"
+		errDetail = `pages/show: {res.name} {Json:stringify(res.info)}`
+		return null
+	}
+
+	var text = null
+	each let block, res.content {
+		if text == null && block.type == "text" { text = block.text }
+	}
+	if text == null || !Json:parsable(text) {
+		errKind = "format"
+		errDetail = "ページに JSON データがありません"
+		return null
+	}
+
+	let d = Json:parse(text)
+	if Core:type(d) != "obj" || d.format != FORMAT_VERSION {
+		errKind = "format"
+		errDetail = `データ形式のバージョンが違います (data: {if Core:type(d) == "obj" d.format else "?"} / widget: {FORMAT_VERSION})`
+		return null
+	}
+	if Core:type(d.t0) != "num" || Core:type(d.days) != "arr" || Core:type(d.points) != "obj" {
+		errKind = "format"
+		errDetail = "必須項目 (t0 / days / points) が不足しています"
+		return null
+	}
+	if Core:type(d.generatedAt) != "num" || !isLabel(d.generatedLabel) || d.days.filter(@(x) { !isLabel(x) }).len > 0 {
+		errKind = "format"
+		errDetail = "日時の項目 (generatedAt / generatedLabel / days) が不正です"
+		return null
+	}
+	data = d
+}
+
+// ----- 報告 -----
+@reportTarget() {
+	if data != null && isAcct(data.reportTo) { data.reportTo }
+	else { FALLBACK_REPORT_TO }
+}
+
+@isStale() { data != null && Date:now() - data.generatedAt > STALE_HOURS * HOUR }
+
+// バージョン "1.8.0" 形式を比べ、a が b より古ければ true
+@versionLess(a, b) {
+	let x = a.split(".")
+	let y = b.split(".")
+	var result = false
+	var decided = false
+	for let i, Math:max(x.len, y.len) {
+		if !decided {
+			let p = if i < x.len { x[i].to_num() } else { 0 }
+			let q = if i < y.len { y[i].to_num() } else { 0 }
+			if p == null || q == null { decided = true }
+			elif p != q {
+				result = p < q
+				decided = true
+			}
+		}
+	}
+	result
+}
+
+// データに載っている最新版（更新スクリプトが widget/widget.is から読む）より古ければ、その版を返す
+@newerVersion() {
+	if data != null && isVersion(data.widgetVersion) && versionLess(WIDGET_VERSION, data.widgetVersion) {
+		data.widgetVersion
+	} else { null }
+}
+
+// 報告に自動で添える現在の状態（地点情報は含めない）
+@diagnosis() {
+	let state = if errKind == "fetch" { `取得失敗: {errDetail}` }
+		elif errKind == "format" { `形式不正: {errDetail}` }
+		elif isStale() { `データが古い（{STALE_HOURS}時間以上更新なし）` }
+		else { "正常" }
+	[
+		`状態: {state}`,
+		`ウィジェット: v{WIDGET_VERSION}`,
+		`データ形式: {if data != null "正常" else "不明"}`,
+		`データ更新: {if data != null data.generatedLabel else "-"}`,
+	].join(Str:lf)
+}
+
+// ----- 報告の制限（いたずらや連投を防ぐ） -----
+// 記録はブラウザの中（Mk:save）にしか残らないので、スクリプトを書き換えれば外せる。
+// 誤操作や軽いいたずらを防ぐためのもので、しつこい相手には Misskey のミュート・ブロックで対応する
+let REPORT_MIN_LEN = 5
+let REPORT_MAX_LEN = 500
+let REPORT_INTERVAL_MIN = 10 // 前に送ってから、次に送れるまでの分数
+let REPORT_DAILY_MAX = 3 // 24時間に送れる件数
+
+// 直近24時間に送った時刻（epoch ms）の一覧
+@recentReports() {
+	let log = loadSetting("reportLog")
+	if Core:type(log) != "arr" { return [] }
+	let now = Date:now()
+	log.filter(@(t) { Core:type(t) == "num" && t <= now && now - t < 24 * HOUR })
+}
+
+// 分数 → "8分" / "3時間"
+@waitText(ms) {
+	let m = Math:ceil(ms / 60000)
+	if m < 60 { `{m}分` } else { `{Math:ceil(m / 60)}時間` }
+}
+
+// 送れないなら、その理由。送れるなら null
+@reportBlocked(message) {
+	if message.len < REPORT_MIN_LEN { return `もう少し詳しく書いてください（{REPORT_MIN_LEN}文字以上）` }
+	if message.len > REPORT_MAX_LEN { return `{REPORT_MAX_LEN}文字以内にしてください（いまは{message.len}文字）` }
+	// 「ああああああ」のような、同じ文字の繰り返しだけのもの
+	let kinds = []
+	each let c, message.to_arr() { if !kinds.incl(c) { kinds.push(c) } }
+	if kinds.len < 3 { return "内容を読み取れませんでした。不具合の状況や要望を書いてください" }
+	if message == loadSetting("lastReportText") { return "同じ内容はすでに送っています" }
+	let recent = recentReports()
+	let now = Date:now()
+	if recent.len >= REPORT_DAILY_MAX {
+		var oldest = now
+		each let t, recent { if t < oldest { oldest = t } }
+		return `送れるのは24時間に{REPORT_DAILY_MAX}件までです。あと{waitText(oldest + 24 * HOUR - now)}ほどで送れるようになります`
+	}
+	var last = 0
+	each let t, recent { if t > last { last = t } }
+	let wait = last + REPORT_INTERVAL_MIN * 60000 - now
+	if wait > 0 { return `続けて送るには{REPORT_INTERVAL_MIN}分あけてください。あと{waitText(wait)}ほどで送れます` }
+	null
+}
+
+@recordReport(message) {
+	let log = recentReports()
+	log.push(Date:now())
+	saveSetting("reportLog", log)
+	saveSetting("lastReportText", message)
+}
+
+// 利用者が書いた文の MFM を効かなくする（メンションで他の人に通知を飛ばしたり、文字を巨大にしたりできないように）。
+// <plain> の中は MFM として読まれない。</plain> を書いて抜け出せないよう、先に消す
+@plainText(message) { `<plain>{message.replace("</plain>", "")}</plain>` }
+
+// 成功したら true
+@report(message) {
+	let target = reportTarget()
+	let body = [
+		"気圧変動つらあじウィジェット 不具合・要望",
+		plainText(message),
+		"──",
+		diagnosis(),
+	].join(Str:lf)
+
+	if !Mk:confirm("作者に送信", `{target} に次の内容をDMで送ります。{Str:lf}{Str:lf}{body}`) { return false }
+
+	let acct = target.split("@").filter(@(s) { s != "" })
+	let user = Mk:api("users/show", { username: acct[0], host: if acct.len > 1 acct[1] else null })
+	if Core:type(user) == "error" {
+		Mk:dialog("送信できませんでした", `報告先 {target} が見つかりません`, "error")
+		return false
+	}
+	let note = Mk:api("notes/create", {
+		text: `{target}{Str:lf}{body}`,
+		visibility: "specified",
+		visibleUserIds: [user.id],
+	})
+	if Core:type(note) == "error" {
+		Mk:dialog("送信できませんでした", `{note.name}`, "error")
+		return false
+	}
+	recordReport(message)
+	Mk:toast("送信しました。ありがとうございます！")
+	true
+}
+
+// ----- 表示部品 -----
+// 時刻インデックス i（t0 からの時間）→ "12/2(水) 15時"
+@timeLabel(i) { `{data.days[Math:floor(i / 24)]} {pad2(i % 24)}時` }
+
+// 終了ラベル。開始と同じ日なら時刻だけ（24時もあり得る）
+@endLabel(startIdx, endIdx) {
+	let dEnd = Math:floor((endIdx - 1) / 24)
+	let h = endIdx - dEnd * 24
+	if dEnd == Math:floor(startIdx / 24) { `{pad2(h)}時` } else { `{data.days[dEnd]} {pad2(h)}時` }
+}
+
+// 向きが同じ注意・警戒の連続を1区間にまとめる
+@segmentLines(series, from, to) {
+	let lines = []
+	var segStart = -1
+	var segDir = ""
+	var segLv = 0
+	@flush(endIdx) {
+		if segStart >= 0 {
+			lines.push(`{levelIcon(segLv)}{arrow(segLv, segDir)}{timeLabel(segStart)}〜{endLabel(segStart, endIdx)}`)
+		}
+		segStart = -1
+	}
+	for let i = from, to - from {
+		let c = series.slice(i, i + 1)
+		let lv = level(c)
+		if lv > 0 {
+			if segStart >= 0 && dir(c) != segDir { flush(i) }
+			if segStart < 0 {
+				segStart = i
+				segDir = dir(c)
+				segLv = lv
+			} elif lv > segLv { segLv = lv }
+		} else { flush(i) }
+	}
+	flush(to)
+	lines
+}
+
+// 日ごとに3時間刻み8マスの帯（午前4マス｜午後4マス）。範囲外は ⬜（ダークモードなら ⬛）
+@bandLines(series, from, to) {
+	let lines = []
+	for let d = Math:floor(from / 24), Math:floor((to - 1) / 24) - Math:floor(from / 24) + 1 {
+		var cells = ""
+		for let s, 8 {
+			var lv = -1
+			for let k, 3 {
+				let i = d * 24 + s * 3 + k
+				if i >= from && i < to {
+					let l = level(series.slice(i, i + 1))
+					if l > lv { lv = l }
+				}
+			}
+			if s == 4 { cells = `{cells}｜` }
+			cells = `{cells}{levelIcon(lv)}`
+		}
+		lines.push(`{data.days[d]} {cells}`)
+	}
+	lines
+}
+
+@forecastView() {
+	let series = data.points[pref]
+	if Core:type(series) != "str" {
+		return [Ui:C:mfm({ text: "⚠ この地点のデータがありません" })]
+	}
+	let now = Date:now()
+	let from = Math:max(0, Math:floor((now - data.t0) / HOUR))
+	let to = Math:min(series.len, from + RANGE_HOURS)
+	if from >= to {
+		return [Ui:C:mfm({ text: "⚠ 予報期間が終わっています。データの更新を待ってください" })]
+	}
+
+	let cur = series.slice(from, from + 1)
+	let parts = []
+	if showName { parts.push(Ui:C:mfm({ text: `📍 **{prefName(pref)}**` })) }
+	// weather は format 1 に後から追加した任意項目なので、無ければ天気は出さない
+	let wSeries = if Core:type(data.weather) == "obj" { data.weather[pref] } else { null }
+	let wIcon = if Core:type(wSeries) == "str" { weatherIcon(wSeries.slice(from, from + 1)) } else { "" }
+	let wPart = if wIcon != "" { `{wIcon}　` } else { "" }
+	parts.push(Ui:C:mfm({ text: `{data.generatedLabel}現在：{wPart}{levelIcon(level(cur))} **{levelText(level(cur))}**{arrow(level(cur), dir(cur))}` }))
+
+	let segs = segmentLines(series, from, to)
+	parts.push(Ui:C:mfm({ text: [
+		"── 要注意の時間帯 ──",
+		if segs.len == 0 { "72時間以内はありません 🎉" } else { segs.join(Str:lf) },
+	].join(Str:lf) }))
+	if showGrid {
+		parts.push(Ui:C:mfm({ text: [
+			"<small>3時間ごと　午前（0〜9時）｜午後（12〜21時）</small>",
+			bandLines(series, from, to).join(Str:lf),
+		].join(Str:lf) }))
+	}
+
+	if isStale() {
+		parts.push(Ui:C:mfm({ text: `⚠ データが古い可能性があります（最終更新: {data.generatedLabel}）` }))
+	}
+	parts
+}
+
+@errorView() {
+	let parts = []
+	if errKind == "fetch" {
+		parts.push(Ui:C:mfm({ text: "⚠ データを取得できませんでした" }))
+	} else {
+		parts.push(Ui:C:mfm({ text: "⚠ データ形式が不正です" }))
+	}
+	parts.push(Ui:C:mfm({ text: `<small>{errDetail}</small>` }))
+	parts
+}
+
+@reportView() {
+	let attach = if errKind != null || isStale() { "現在のエラー情報も自動で添えます。" } else { "" }
+	[Ui:C:container({ rounded: true, padding: 8, children: [
+		Ui:C:mfm({ text: `<small>{reportTarget()} にDMで連絡できます。{attach}地点情報は送りません。すべてに返信・対応できるとは限りません。</small>` }),
+		Ui:C:textarea({
+			label: `不具合・要望の内容（最大{REPORT_MAX_LEN}文字）`,
+			default: reportText,
+			onInput: @(v) { reportText = v },
+		}),
+		Ui:C:buttons({ buttons: [
+			{ text: "送信", primary: true, onClick: @() {
+				let message = reportText.trim()
+				let blocked = reportBlocked(message)
+				if blocked != null {
+					Mk:dialog("送信できません", blocked, "warning")
+				} elif report(message) {
+					reportOpen = false
+					reportText = ""
+					render()
+				}
+			} },
+			{ text: "キャンセル", onClick: @() { reportOpen = false; render() } },
+		] }),
+	] })]
+}
+
+@settingsView() {
+	let items = if pref == null { [{ text: "地点を選んでください", value: "" }] } else { [] }
+	each let p, PREFS { items.push({ text: p[1], value: p[0] }) }
+	[Ui:C:container({ rounded: true, padding: 8, children: [
+		Ui:C:select({
+			label: "地点（県庁所在地）",
+			items: items,
+			default: if pref == null "" else pref,
+			onChange: @(v) {
+				if v != "" {
+					pref = v
+					saveSetting("pref", v)
+					settingsOpen = false
+					render()
+				}
+			},
+		}),
+		Ui:C:switch({
+			label: "地域名を表示する",
+			caption: "スクリーンショット等で居住地が分からないよう、既定では表示しません",
+			default: showName,
+			onChange: @(v) {
+				showName = v
+				saveSetting("showName", v)
+				render()
+			},
+		}),
+		Ui:C:switch({
+			label: "気圧の下降だけ表示する",
+			caption: `オンにすると、気圧が上がる時間帯（↗️⬆️）は安定（{levelIcon(0)}）として表示します`,
+			default: fallingOnly,
+			onChange: @(v) {
+				fallingOnly = v
+				saveSetting("fallingOnly", v)
+				render()
+			},
+		}),
+		Ui:C:switch({
+			label: "3時間ごとの表を表示する",
+			caption: "オフにすると、表を隠して短く表示します（要注意の時間帯は表示したまま）",
+			default: showGrid,
+			onChange: @(v) {
+				showGrid = v
+				saveSetting("showGrid", v)
+				render()
+			},
+		}),
+		Ui:C:switch({
+			label: "ダークモード",
+			caption: "Misskey でダークテーマを使っている方向けに、表示の対象外のマスを ⬜ から ⬛ に変えます",
+			default: darkMode,
+			onChange: @(v) {
+				darkMode = v
+				saveSetting("darkMode", v)
+				render()
+			},
+		}),
+		Ui:C:switch({
+			label: "色の見分けやすさ",
+			caption: "赤と緑が見分けにくい方向けに、安定のマスを 🟩 から 🟦 に変えます",
+			default: cvdColors,
+			onChange: @(v) {
+				cvdColors = v
+				saveSetting("cvdColors", v)
+				render()
+			},
+		}),
+		Ui:C:button({ text: "閉じる", disabled: pref == null, onClick: @() { settingsOpen = false; render() } }),
+	] })]
+}
+
+// ❓ の README と、更新案内の widget.is の URL。フォーク版ではそのサーバー用のもの（widget ブランチ）がデータに載る
+// 無ければ SOURCE_URL の既定ブランチのもの（blob/HEAD は既定ブランチを指す）。
+// データに載った URL は、SOURCE_URL の下を指すものだけを使う（データのページを書き換えられても、偽の widget.is に案内しないため）
+@readmeUrl() {
+	if data != null && isOwnUrl(data.readmeUrl) { data.readmeUrl }
+	else { `{SOURCE_URL}/blob/HEAD/README.md` }
+}
+// 変更点の記録。フォーク版ではフォーク先のもの（フォーク元の更新を取り込むので中身は同じ）
+@changelogUrl() { `{SOURCE_URL}/blob/HEAD/CHANGELOG.md` }
+// データに載っているのに SOURCE_URL の下を指していなければ null（リンクを出さない）
+@widgetUrl() {
+	let u = if data != null { data.widgetUrl } else { null }
+	if u == null || u == "" { `{SOURCE_URL}/blob/HEAD/widget/widget.is` }
+	elif isOwnUrl(u) { u }
+	else { null }
+}
+
+// ❓ で開くヘルプ。MkDialog は本文を MFM で描くので、URL やメンションはリンクになる
+@showHelp() {
+	let lines = [
+		"この先72時間で気圧が大きく変化する時間帯を表示します。",
+		"",
+		`{levelIcon(0)} 安定　🟨 注意（3時間で±2hPa以上）　🟥 警戒（±4hPa以上）`,
+		`↗️ 上昇　↘️ 下降（🟥 のときは ⬆️ ⬇️）です。{if fallingOnly "（いまは下降だけ表示しています）" else ""}`,
+		"「○○現在：」の横に現在の天気を表示します。○○はデータの更新時刻です。",
+		"",
+		"⚙ 設定：地点の選択、地域名の表示、下降だけ表示、3時間ごとの表の表示、ダークモード、色の見分けやすさ",
+		"🔄 更新：データを再読み込み",
+		"❓ ヘルプ：この画面",
+		"ℹ️ 情報：バージョン・作者・ライセンスなど",
+	]
+	if reportTarget() != "" { lines.push(`不具合・要望：{reportTarget()} にDMを送る（地点情報は送りません）`) }
+	Mk:dialog("ヘルプ", lines.concat([
+		"",
+		`詳しくは [README]({readmeUrl()}) を見てください。`,
+	]).join(Str:lf), "question")
+}
+
+// ℹ️ で開く情報
+@showInfo() {
+	// データのページを置いているアカウント。作者のもの以外ならフォーク版（セルフホスト版）として表示する
+	let pageAccount = `@{PAGE_USERNAME}@{SERVER_URL.split("/")[2]}`
+	let lines = [
+		`v{WIDGET_VERSION}`,
+		"",
+		`作者: 千紗みかん {AUTHOR_ACCOUNT}`,
+	]
+	if pageAccount != AUTHOR_ACCOUNT { lines.push(`運用者: {pageAccount}`) }
+	Mk:dialog("気圧変動つらあじウィジェット", lines.concat([
+		"気象データ: Open-Meteo.com (CC BY 4.0)",
+		"ライセンス: MIT",
+		`ソースコード: {SOURCE_URL}`,
+	]).join(Str:lf), "info")
+}
+
+@render() {
+	var parts = []
+	let newer = newerVersion()
+	if newer != null {
+		let wUrl = widgetUrl()
+		let how = if wUrl != null { `[widget.is]({wUrl}) の中身をウィジェットに貼り直してください。` } else { "このウィジェットを配っている運用者の案内を確認してください。" }
+		parts.push(Ui:C:mfm({ text: `🆕 新しいバージョン v{newer} があります。{how}[変更点]({changelogUrl()})` }))
+	}
+	if errKind != null { parts = parts.concat(errorView()) }
+	elif pref != null && data != null { parts = parts.concat(forecastView()) }
+
+	parts.push(Ui:C:mfm({ text: "<small>気象データ: Open-Meteo.com (CC BY 4.0)</small>" }))
+	// Ui:C:buttons は1個あたり最低幅 100px で狭い列だと折り返すため、MFM の clickable で文字幅だけのリンクにする。
+	// リンクは常に表示し、⚙ / 不具合・要望 はもう一度押すと閉じる。パネルはリンクの下に開く（❓ / ℹ️ はポップアップ）
+	// テキストリンクだと分かるようリンク色にする（MFM には下線が無いため色だけ）
+	let reportLink = if reportTarget() != "" { "　$[clickable.ev=report $[fg.color=44a4c1 不具合・要望]]" } else { "" }
+	parts.push(Ui:C:mfm({
+		text: `$[clickable.ev=settings ⚙]　$[clickable.ev=reload 🔄]　$[clickable.ev=help ❓]　$[clickable.ev=info ℹ️]{reportLink}`,
+		onClickEv: @(ev) {
+			if ev == "settings" {
+				settingsOpen = !settingsOpen || pref == null // 地点未選択のうちは閉じない
+				reportOpen = false
+			} elif ev == "reload" {
+				load()
+			} elif ev == "help" {
+				showHelp()
+			} elif ev == "info" {
+				showInfo()
+			} elif ev == "report" {
+				reportOpen = !reportOpen
+				settingsOpen = pref == null
+			}
+			render()
+		},
+	}))
+	if settingsOpen { parts = parts.concat(settingsView()) }
+	if reportOpen { parts = parts.concat(reportView()) }
+	Ui:render(parts)
+}
+
+// 起動した版を書いておく。ウィジェットの中身を貼り替えても、サーバーによっては古いスクリプトが止まらずに動き続け、
+// 自動更新のたびに古い版の画面で上書きしてしまう（misskey.io で確認。本家は止める）。
+// そこで、あとから別の版が起動していたら、自分の自動更新を止める（同じ版どうしなら止めない。タブを2つ開いたときなど）
+let RUNNING_KEY = "runningVersion"
+saveSetting(RUNNING_KEY, WIDGET_VERSION)
+var stopTick = null
+
+// 開いたままのとき：「今」の位置と「データが古い」の判定を進め、新しいデータも読み直す。
+// 設定や不具合・要望を開いている間は、入力中の内容やフォーカスを消さないよう何もしない（閉じた後の回で追いつく）。
+// 自動の読み直しで取得に失敗したときは、手元のデータを表示したままにする（古くなれば「データが古い」と出る）
+@tick() {
+	if Mk:load(`{KEY_PREFIX}{RUNNING_KEY}`) != WIDGET_VERSION {
+		if stopTick != null { stopTick() }
+		return null
+	}
+	if settingsOpen || reportOpen { return null }
+	if Date:now() - loadedAt >= RELOAD_MIN * 60000 {
+		let prev = data
+		load()
+		if errKind == "fetch" && prev != null {
+			data = prev
+			errKind = null
+			errDetail = ""
+		}
+	}
+	render()
+}
+
+load()
+render()
+stopTick = Async:interval(TICK_MIN * 60000, tick)
